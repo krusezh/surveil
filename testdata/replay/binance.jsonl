@@ -1,0 +1,4 @@
+{"offset_ms":0,"price":99,"quote_volume":10}
+{"offset_ms":1000,"price":101,"quote_volume":20}
+{"offset_ms":2000,"price":99,"quote_volume":10}
+{"offset_ms":3000,"price":102,"quote_volume":20}

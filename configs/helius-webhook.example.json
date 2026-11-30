@@ -1,0 +1,7 @@
+{
+  "webhookURL": "https://YOUR_PUBLIC_HOST/webhooks/helius",
+  "transactionTypes": ["SWAP"],
+  "accountAddresses": ["YOUR_WATCHED_WALLET"],
+  "webhookType": "enhanced",
+  "authHeader": "YOUR_HELIUS_WEBHOOK_SECRET"
+}

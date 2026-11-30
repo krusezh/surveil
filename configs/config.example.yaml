@@ -1,0 +1,79 @@
+server:
+  listen_addr: 127.0.0.1:8080
+
+pipeline:
+  quotes: 4096
+  critical: 512
+  signals: 256
+  alerts: 256
+  workers: 4
+
+notify:
+  telegram:
+    enabled: true
+    chat_type: private
+    proxy_url: ""
+    storm_threshold: 10
+    storm_window: 3s
+
+markets:
+  crypto:
+    enabled: true
+    spot: false
+    futures: true
+    all_market: true
+    proxy_url: ""
+    symbols: [BTCUSDT, ETHUSDT]
+  us_stock:
+    enabled: false
+    provider: finnhub
+    proxy_url: ""
+    symbols: [NVDA, AAPL]
+    extended_hours: false
+    # Maintain exchange calendars for every year of operation.
+    holidays: []
+    early_closes: {}
+  a_share:
+    enabled: false
+    provider: tencent
+    proxy_url: direct
+    interval: 3s
+    symbols: [sh600519, sz000001]
+    holidays: []
+  solana:
+    enabled: false
+    mode: ws
+    proxy_url: ""
+    pumpportal: true
+    wallets: []
+    min_liquidity_usd: 10000
+    block_mint_authority: true
+    block_freeze_authority: true
+    blocked_risk_levels: [danger]
+
+rules:
+  - id: crypto-price-surge
+    market: crypto
+    type: change_up
+    window: 1m
+    threshold: 3
+    min_liquidity_24h: 10000000
+    cooldown: 10m
+  - id: crypto-watchlist-volume
+    market: crypto
+    symbols: [BTCUSDT, ETHUSDT]
+    type: volume
+    window: 1m
+    min_volume: 1000000
+    volume_ratio: 3
+    cooldown: 10m
+  - id: solana-smart-money
+    market: solana
+    type: smart_money
+    window: 5m
+    min_wallets: 3
+    cooldown: 10m
+  - id: solana-migration
+    market: solana
+    type: migration
+    cooldown: 10m
