@@ -56,6 +56,7 @@ docker compose logs -f --tail=50 surveil
 
 - [Configuration example](configs/config.example.yaml)
 - [Environment variable template](configs/.env.example)
+- [Account setup](docs/signup.md) for Finnhub, Helius, and Alpaca
 
 | Market | Configuration | Credentials |
 | --- | --- | --- |

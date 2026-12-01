@@ -56,6 +56,7 @@ docker compose logs -f --tail=50 surveil
 
 - [配置示例](configs/config.example.yaml)
 - [环境变量模板](configs/.env.example)
+- [注册教程](docs/signup.zh-CN.md)：Finnhub、Helius 和 Alpaca
 
 | 市场 | 配置项 | 凭证 |
 | --- | --- | --- |
