@@ -247,5 +247,4 @@ Never commit local `.env` files, runtime configuration, or credentials.
 
 ## License
 
-- No license has been selected.
-- Public visibility alone does not grant reuse or redistribution rights.
+- Licensed under the [MIT License](LICENSE).

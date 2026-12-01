@@ -19,7 +19,7 @@ The issue combines a scope change, confirmed implementation defects, operational
 | 5. Configuration pitfalls | Validate explicit proxy/WS URLs during load and `-check`. Warn about enabled US equities with no holiday table rather than inventing calendar data or forbidding deliberate weekend-only use. Reject empty wallet monitoring, but allow PumpPortal-only migrations without starting Helius ingestion. Crossing the empty/nonempty wallet boundary changes source topology and requires restart. |
 | 6. Missing focused tests | Cover change-rule warmup, baseline cutoff/freshness, reconnect gaps, provider trade/session boundaries, and deterministic watchdog decisions. Also cover the changed network, health, configuration, and notification behavior. |
 | 7. Missing ignore file | Blocked by the organization's content exclusion policy. Do not access, create, reconstruct, or create renamed substitutes for the restricted file. Stage only explicitly reviewed source/templates. |
-| 8. Missing license | Deferred to the repository owner. License selection grants legal permissions and is not inferred from a public repository or a contributor suggestion. Document the unresolved status rather than silently choosing a license. |
+| 8. Missing license | Use the repository owner's MIT `LICENSE` and link it from both READMEs. |
 | 9. Container networking and local time | Make the example bind `0.0.0.0:8080`, keep Compose's published port on host loopback, and pass configurable `TZ` with `Asia/Shanghai` as the Compose default. Document loopback-only native configuration. |
 | 10. Storm threshold | Include the first dequeued alert in the pending-batch count. A threshold of ten means ten total pending alerts. |
 | 11. Log-only delivery metrics | Count successful log notifications in `Sent` and `LastSent`, matching Telegram delivery accounting. |
@@ -64,7 +64,7 @@ Rolling 24-hour turnover is a liquidity filter only. Exact short-window turnover
 1. Remove the polling market and dependent configuration, models, documentation, tests, and dependency.
 2. Revise shared transport diagnostics, payload-error isolation, provider rejection handling, URL validation, and Binance subscription setup.
 3. Share health/watchdog readiness rules; fix notification thresholds/accounting and container defaults.
-4. Add only focused regression coverage, update the English and Chinese READMEs, validate the example/container, and commit reviewed changes referencing #1 without claiming the two owner/policy-blocked items are resolved.
+4. Add only focused regression coverage, update the English and Chinese READMEs, validate the example/container, and commit reviewed changes referencing #1 without claiming restricted files were reviewed.
 
 ## Acceptance
 
