@@ -64,7 +64,7 @@ Rolling 24-hour turnover is a liquidity filter only. Exact short-window turnover
 1. Remove the polling market and dependent configuration, models, documentation, tests, and dependency.
 2. Revise shared transport diagnostics, payload-error isolation, provider rejection handling, URL validation, and Binance subscription setup.
 3. Share health/watchdog readiness rules; fix notification thresholds/accounting and container defaults.
-4. Add only focused regression coverage, update the bilingual README, validate the example/container, and commit reviewed changes referencing #1 without claiming the two owner/policy-blocked items are resolved.
+4. Add only focused regression coverage, update the English and Chinese READMEs, validate the example/container, and commit reviewed changes referencing #1 without claiming the two owner/policy-blocked items are resolved.
 
 ## Acceptance
 
@@ -75,4 +75,4 @@ Rolling 24-hour turnover is a liquidity filter only. Exact short-window turnover
 - HTTP diagnostics retain the underlying cause without fixture credentials.
 - Health tests distinguish disconnected/stale streams, passive Webhooks, and closed US sessions.
 - A container smoke test verifies host-loopback access with the unmodified example listen address, configured local timezone, and 503 for disconnected required streams.
-- Only `README.md` contains Chinese reference text; all other source, tests, configuration, and this plan remain English.
+- `README.md` is the English default; `README.zh-CN.md` provides the Chinese translation, with reciprocal language links. Source, tests, configuration, and this plan remain English.
