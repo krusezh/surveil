@@ -282,6 +282,8 @@ func Format(a model.Alert) string {
 	fmt.Fprintf(&b, "Local: %s\nMarket: %s\n", ev.EventTime.Local().Format(time.RFC3339), ev.EventTime.In(loc).Format(time.RFC3339))
 	if ev.Market == model.Solana {
 		fmt.Fprintf(&b, "https://dexscreener.com/solana/%s\nhttps://gmgn.ai/sol/token/%s", url.PathEscape(ev.Symbol), url.PathEscape(ev.Symbol))
+	} else if ev.Market == model.Robinhood && ev.OnChain != nil && ev.OnChain.TxSignature != "" {
+		fmt.Fprintf(&b, "https://robinhoodchain.blockscout.com/tx/%s", url.PathEscape(ev.OnChain.TxSignature))
 	} else {
 		symbol := ev.Symbol
 		if ev.Market == model.Crypto {

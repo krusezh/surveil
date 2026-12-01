@@ -162,6 +162,69 @@ func TestRuleSymbolsAndWalletSubscribeBudget(t *testing.T) {
 	}
 }
 
+func TestRobinhoodPoolsUseQuoteRulesWithoutLiquidity(t *testing.T) {
+	c := Defaults()
+	c.Notify.Telegram.Enabled = false
+	c.Markets.Robinhood.Enabled = true
+	c.Secrets.Alchemy = "test-key"
+	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "pools") {
+		t.Fatalf("empty robinhood watchlist accepted: %v", err)
+	}
+	c.Markets.Robinhood.Pools = []RobinhoodPool{{
+		Symbol: "AAPL",
+		PoolID: "0xc748f4671a867db48b552f6b7650bf3255e05f80f00e3f7aad1b17ccb7898fdb",
+		Token0: "0xaf3d76f1834a1d425780943c99ea8a608f8a93f9",
+		Token1: "0x1111111111111111111111111111111111111111",
+	}}
+	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "quote") {
+		t.Fatalf("pool without the quote token accepted: %v", err)
+	}
+	c.Markets.Robinhood.Pools[0].Token1 = RobinhoodUSDG
+	c.Rules = []Rule{{ID: "liq", Market: "robinhood", Type: "change_up", Window: time.Minute, Threshold: 3, MinLiquidity24: 1}}
+	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "liquidity") {
+		t.Fatalf("24h liquidity filter accepted: %v", err)
+	}
+	c.Rules = []Rule{{ID: "move", Market: "robinhood", Type: "volume", Window: time.Minute, MinVolume: 1000, Symbols: []string{"NVDA"}}}
+	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "NVDA") {
+		t.Fatalf("unwatched robinhood symbol accepted: %v", err)
+	}
+	c.Rules[0].Symbols = []string{"AAPL"}
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRobinhoodPoolListReloadsWithoutChangingManager(t *testing.T) {
+	t.Setenv("ALCHEMY_API_KEY", "fixture-key")
+	path := filepath.Join(t.TempDir(), "reload.yaml")
+	pool := func(id string) string {
+		return fmt.Sprintf("robinhood:\n    enabled: true\n    pools:\n      - {symbol: AAPL, pool_id: %q, token0: %q, token1: %q}\n",
+			id, "0xaf3d76f1834a1d425780943c99ea8a608f8a93f9", RobinhoodUSDG)
+	}
+	write := func(body string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte("notify:\n  telegram:\n    enabled: false\nmarkets:\n  "+body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	id := "0xc748f4671a867db48b552f6b7650bf3255e05f80f00e3f7aad1b17ccb7898fdb"
+	other := "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	write(pool(id))
+	c, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := NewStore(c)
+	write(pool(other))
+	if err := store.Reload(path); err != nil || store.Load().Config.Markets.Robinhood.Pools[0].PoolID != other {
+		t.Fatalf("pool change rejected: %v", err)
+	}
+	write(pool(other) + "    manager: \"0x2222222222222222222222222222222222222222\"\n")
+	if err := store.Reload(path); err == nil {
+		t.Fatal("manager change reloaded")
+	}
+}
+
 func TestWalletReloadKeepsSourceTopologyStable(t *testing.T) {
 	t.Setenv("HELIUS_API_KEY", "fixture-key")
 	for _, tc := range []struct {

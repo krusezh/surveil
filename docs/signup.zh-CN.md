@@ -2,7 +2,7 @@
 
 [English](signup.md) | 简体中文
 
-币安公开行情不用账号。美股成交和 Solana 钱包解析需要。这篇说明怎么注册本程序接受的免费账号。
+币安公开行情不用账号。美股成交、Solana 钱包解析和 Robinhood Chain 池子价格需要。这篇说明怎么注册本程序接受的免费账号。
 
 不要把钥匙写进 `configs/config.yaml`。不要提交 `.env`。
 
@@ -12,9 +12,9 @@
 
 PumpPortal 的迁移推送不需要 key。DexScreener 和 RugCheck 也不需要。只要日志告警时，设置 `notify.telegram.enabled: false`。
 
-保持 `markets.us_stock` 和 `markets.solana` 关闭，就不需要任何市场账号。
+保持 `markets.us_stock`、`markets.solana` 和 `markets.robinhood` 关闭，就不需要任何市场账号。
 
-下面两个来源没有可替换的免注册源。美股成交带交易所授权。Yahoo 那个不带 key 的 WebSocket 不适合接进来：协议是 protobuf，没有公开文档，自动化访问也不在 Yahoo 的使用条款里。Solana 公共节点可以做 `logsSubscribe`，但返回的不是本程序要解析的增强兑换结构，而且公共节点按 IP 限流。
+下面这些来源没有可替换的免注册源。美股成交带交易所授权。Yahoo 那个不带 key 的 WebSocket 不适合接进来：协议是 protobuf，没有公开文档，自动化访问也不在 Yahoo 的使用条款里。Solana 公共节点可以做 `logsSubscribe`，但返回的不是本程序要解析的增强兑换结构，而且公共节点按 IP 限流。Robinhood Chain 的公共 sequencer feed 里没有解码好的成交。
 
 ## Finnhub
 
@@ -81,6 +81,29 @@ markets:
     wallets:
       - 你的钱包地址
 ```
+
+## Alchemy
+
+只在看 Robinhood Chain 池子价格时需要。免费档够盯少量池子，因为程序只订阅这些 Uniswap v4 池，不扫整条链。在 <https://dashboard.alchemy.com> 给 Robinhood Chain 主网建一把 key：
+
+```sh
+export ALCHEMY_API_KEY='从仪表盘复制的 key'
+```
+
+不要把钥匙写进 `ws_url`。程序会自己拼上去。
+
+```yaml
+markets:
+  robinhood:
+    enabled: true
+    pools:
+      - symbol: AAPL
+        pool_id: "0x你的 pool id"
+        token0: "0xTOKEN0"
+        token1: "0xTOKEN1"
+```
+
+`token0` 和 `token1` 按池子的币种顺序填，其中一边必须是 USDG（`quote`）。两边写反会把价格倒过来。这个市场不接受 `min_liquidity_24h`。
 
 ## Alpaca
 

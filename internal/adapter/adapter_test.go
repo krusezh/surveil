@@ -137,3 +137,11 @@ func TestWebSocketDialRetainsHTTPStatusWithoutURLKey(t *testing.T) {
 		t.Fatalf("unsafe or uninformative dial error: %s", safe)
 	}
 }
+
+func TestPathAPIKeyIsRedacted(t *testing.T) {
+	endpoint := "wss://robinhood-mainnet.g.alchemy.com/v2/fixture-alchemy-key"
+	safe := Sanitize(fmt.Errorf("dial %s failed", endpoint), endpoint).Error()
+	if strings.Contains(safe, "fixture-alchemy-key") {
+		t.Fatalf("path credential leaked: %s", safe)
+	}
+}

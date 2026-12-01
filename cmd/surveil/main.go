@@ -18,6 +18,7 @@ import (
 
 	"github.com/krusezh/surveil/internal/adapter"
 	"github.com/krusezh/surveil/internal/adapter/binance"
+	"github.com/krusezh/surveil/internal/adapter/robinhood"
 	"github.com/krusezh/surveil/internal/adapter/solana"
 	"github.com/krusezh/surveil/internal/adapter/usstock"
 	"github.com/krusezh/surveil/internal/calendar"
@@ -139,6 +140,13 @@ func newApplication(path string, c config.Config) (*application, error) {
 			}
 			a.add(pump)
 		}
+	}
+	if c.Markets.Robinhood.Enabled {
+		source, err := robinhood.New(a.store)
+		if err != nil {
+			return nil, err
+		}
+		a.add(source)
 	}
 	return a, nil
 }

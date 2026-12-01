@@ -45,6 +45,15 @@ markets:
     block_mint_authority: true
     block_freeze_authority: true
     blocked_risk_levels: [danger]
+  robinhood:
+    enabled: false
+    proxy_url: ""
+    ws_url: wss://robinhood-mainnet.g.alchemy.com/v2
+    # Uniswap v4 PoolManager and USDG. Confirm both before enabling.
+    manager: "0x8366a39cc670b4001a1121b8f6a443a643e40951"
+    quote: "0x5fc5360d0400a0fd4f2af552add042d716f1d168"
+    # token0 and token1 are the pool's currency order. Swapping them inverts the price.
+    pools: []
 
 rules:
   - id: crypto-price-surge

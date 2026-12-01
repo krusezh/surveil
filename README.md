@@ -56,7 +56,7 @@ docker compose logs -f --tail=50 surveil
 
 - [Configuration example](configs/config.example.yaml)
 - [Environment variable template](configs/.env.example)
-- [Account setup](docs/signup.md) for Finnhub, Helius, and Alpaca
+- [Account setup](docs/signup.md) for Finnhub, Helius, Alpaca, and Alchemy
 
 | Market | Configuration | Credentials |
 | --- | --- | --- |
@@ -64,6 +64,7 @@ docker compose logs -f --tail=50 surveil
 | US stocks: Finnhub | `markets.us_stock` | `FINNHUB_API_KEY` |
 | US stocks: Alpaca IEX | `markets.us_stock`, `provider: alpaca` | `ALPACA_API_KEY`, `ALPACA_API_SECRET` |
 | Solana | `markets.solana` | `HELIUS_API_KEY` |
+| Robinhood Chain | `markets.robinhood` | `ALCHEMY_API_KEY` |
 
 - US stocks and Solana are disabled in the example.
 - Compose can read a root `.env` file.
@@ -154,6 +155,16 @@ Enrichment:
 - Unknown fields are omitted.
 - Only explicit configured risk or known insufficient liquidity blocks an alert.
 
+### Robinhood Chain
+
+Price and volume for specific Uniswap v4 pools. The same `threshold_up`, `threshold_down`, `change_up`, `change_down`, and `volume` rules apply. `min_liquidity_24h` is rejected because this feed has no 24-hour turnover.
+
+- Requires `ALCHEMY_API_KEY`. The key is appended to `ws_url` and is not written in the configuration file.
+- Each pool needs `symbol`, `pool_id`, and `token0` / `token1` in the pool's currency order. Exactly one side must be the configured `quote` token, USDG by default.
+- Price is the post-swap pool price in USDG. Volume is that swap's USDG notional.
+- This is the pool's execution price. A thin pool can move away from the stock's reference price.
+- Changing the pool list reloads. Changing `manager`, `quote`, or `ws_url` requires a restart.
+
 ## Operations
 
 | Action | Command |
@@ -175,6 +186,7 @@ Restart required for:
 - US holiday calendars, early closes, and extended hours.
 - Solana liquidity floor, mint and freeze blocks, and blocked risk levels.
 - Switching between an empty and nonempty Solana wallet list.
+- Robinhood Chain manager, quote token, or websocket URL.
 
 ### Health and delivery
 
@@ -187,7 +199,7 @@ Restart required for:
 
 Connection requirements:
 
-- Crypto and Solana streams must stay connected.
+- Crypto, Solana, and Robinhood Chain streams must stay connected.
 - US stocks require a connection only during configured sessions.
 - Idle Webhooks do not require periodic events.
 

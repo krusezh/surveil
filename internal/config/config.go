@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/hex"
 	"fmt"
 	"net/url"
 	"os"
@@ -17,6 +18,9 @@ import (
 const (
 	SolanaSubscribePace = 110 * time.Millisecond
 	SolanaWalletLimit   = int((time.Minute - 5*time.Second) / SolanaSubscribePace)
+	RobinhoodUSDG       = "0x5fc5360d0400a0fd4f2af552add042d716f1d168"
+	RobinhoodManager    = "0x8366a39cc670b4001a1121b8f6a443a643e40951"
+	RobinhoodWS         = "wss://robinhood-mainnet.g.alchemy.com/v2"
 )
 
 type Config struct {
@@ -51,9 +55,10 @@ type Telegram struct {
 }
 
 type Markets struct {
-	Crypto  CryptoConfig `yaml:"crypto"`
-	USStock StockConfig  `yaml:"us_stock"`
-	Solana  SolanaConfig `yaml:"solana"`
+	Crypto    CryptoConfig    `yaml:"crypto"`
+	USStock   StockConfig     `yaml:"us_stock"`
+	Solana    SolanaConfig    `yaml:"solana"`
+	Robinhood RobinhoodConfig `yaml:"robinhood"`
 }
 
 type CryptoConfig struct {
@@ -89,6 +94,22 @@ type SolanaConfig struct {
 	BlockedRiskLevels []string `yaml:"blocked_risk_levels"`
 }
 
+type RobinhoodConfig struct {
+	Enabled  bool            `yaml:"enabled"`
+	ProxyURL string          `yaml:"proxy_url"`
+	WSURL    string          `yaml:"ws_url"`
+	Manager  string          `yaml:"manager"`
+	Quote    string          `yaml:"quote"`
+	Pools    []RobinhoodPool `yaml:"pools"`
+}
+
+type RobinhoodPool struct {
+	Symbol string `yaml:"symbol"`
+	PoolID string `yaml:"pool_id"`
+	Token0 string `yaml:"token0"`
+	Token1 string `yaml:"token1"`
+}
+
 type Secrets struct {
 	TelegramToken string
 	TelegramChat  string
@@ -97,6 +118,7 @@ type Secrets struct {
 	AlpacaSecret  string
 	Helius        string
 	Webhook       string
+	Alchemy       string
 }
 
 type Rule struct {
@@ -123,6 +145,7 @@ func Defaults() Config {
 	c.Markets.Crypto.FuturesURL = "wss://fstream.binance.com/market/stream"
 	c.Markets.USStock.Provider = "finnhub"
 	c.Markets.Solana = SolanaConfig{Mode: "ws", BlockMint: true, BlockFreeze: true, BlockedRiskLevels: []string{"danger"}}
+	c.Markets.Robinhood = RobinhoodConfig{WSURL: RobinhoodWS, Manager: RobinhoodManager, Quote: RobinhoodUSDG}
 	return c
 }
 
@@ -147,7 +170,9 @@ func Load(path string) (Config, error) {
 		Finnhub: os.Getenv("FINNHUB_API_KEY"), AlpacaKey: os.Getenv("ALPACA_API_KEY"),
 		AlpacaSecret: os.Getenv("ALPACA_API_SECRET"), Helius: os.Getenv("HELIUS_API_KEY"),
 		Webhook: os.Getenv("HELIUS_WEBHOOK_SECRET"),
+		Alchemy: os.Getenv("ALCHEMY_API_KEY"),
 	}
+	normalizeRobinhood(&c)
 	return c, c.Validate()
 }
 
@@ -157,6 +182,7 @@ func (c Config) Validate() error {
 		{"markets.crypto.proxy_url", c.Markets.Crypto.ProxyURL},
 		{"markets.us_stock.proxy_url", c.Markets.USStock.ProxyURL},
 		{"markets.solana.proxy_url", c.Markets.Solana.ProxyURL},
+		{"markets.robinhood.proxy_url", c.Markets.Robinhood.ProxyURL},
 	} {
 		if field.value == "" || field.value == "direct" {
 			continue
@@ -244,14 +270,21 @@ func (c Config) Validate() error {
 	if s.Enabled && s.Mode == "ws" && len(s.Wallets) > SolanaWalletLimit {
 		return fmt.Errorf("solana wallets exceed %d, the subscribe pacing budget", SolanaWalletLimit)
 	}
+	rh := c.Markets.Robinhood
+	if err := validateRobinhood(rh, c.Secrets.Alchemy); err != nil {
+		return err
+	}
 	ids := make(map[string]bool)
 	for _, r := range c.Rules {
 		if r.ID == "" || ids[r.ID] {
 			return fmt.Errorf("rule IDs must be nonempty and unique: %q", r.ID)
 		}
 		ids[r.ID] = true
-		if !slices.Contains([]model.Market{model.Crypto, model.USStock, model.Solana}, r.Market) {
+		if !slices.Contains([]model.Market{model.Crypto, model.USStock, model.Solana, model.Robinhood}, r.Market) {
 			return fmt.Errorf("rule %s: unknown market", r.ID)
+		}
+		if r.Market == model.Robinhood && r.MinLiquidity24 != 0 {
+			return fmt.Errorf("rule %s: robinhood has no 24h liquidity", r.ID)
 		}
 		for _, symbol := range r.Symbols {
 			switch r.Market {
@@ -262,6 +295,10 @@ func (c Config) Validate() error {
 			case model.USStock:
 				if u.Enabled && !slices.Contains(u.Symbols, symbol) {
 					return fmt.Errorf("rule %s: symbol %q is not in the US stock watchlist", r.ID, symbol)
+				}
+			case model.Robinhood:
+				if rh.Enabled && !robinhoodSymbol(rh, symbol) {
+					return fmt.Errorf("rule %s: symbol %q is not in the Robinhood pool list", r.ID, symbol)
 				}
 			}
 		}
@@ -350,6 +387,7 @@ func static(c Config) Config {
 	c.Rules = nil
 	c.Markets.Crypto.Symbols = nil
 	c.Markets.USStock.Symbols = nil
+	c.Markets.Robinhood.Pools = nil
 	if c.Markets.Solana.Enabled && len(c.Markets.Solana.Wallets) > 0 {
 		c.Markets.Solana.Wallets = []string{""}
 	} else {
@@ -385,6 +423,106 @@ func (c Config) SubscriptionKey(source string) string {
 		values = c.Markets.USStock.Symbols
 	case "helius":
 		values = c.Markets.Solana.Wallets
+	case "robinhood":
+		for _, pool := range c.Markets.Robinhood.Pools {
+			values = append(values, pool.PoolID)
+		}
 	}
 	return strings.Join(values, "\x00")
+}
+
+func normalizeRobinhood(c *Config) {
+	rh := &c.Markets.Robinhood
+	if rh.Quote == "" {
+		rh.Quote = RobinhoodUSDG
+	}
+	rh.Manager = strings.ToLower(strings.TrimSpace(rh.Manager))
+	rh.Quote = strings.ToLower(strings.TrimSpace(rh.Quote))
+	for i := range rh.Pools {
+		rh.Pools[i].PoolID = strings.ToLower(strings.TrimSpace(rh.Pools[i].PoolID))
+		rh.Pools[i].Token0 = strings.ToLower(strings.TrimSpace(rh.Pools[i].Token0))
+		rh.Pools[i].Token1 = strings.ToLower(strings.TrimSpace(rh.Pools[i].Token1))
+	}
+	slices.SortFunc(rh.Pools, func(a, b RobinhoodPool) int { return strings.Compare(a.Symbol, b.Symbol) })
+}
+
+func validateRobinhood(rh RobinhoodConfig, key string) error {
+	if rh.WSURL != "" {
+		u, err := url.Parse(rh.WSURL)
+		if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Scheme != "ws" && u.Scheme != "wss" {
+			return fmt.Errorf("markets.robinhood.ws_url must be a WS(S) URL without a query or fragment")
+		}
+	}
+	if !rh.Enabled && len(rh.Pools) == 0 {
+		return nil
+	}
+	if rh.Enabled && key == "" {
+		return fmt.Errorf("ALCHEMY_API_KEY is required")
+	}
+	if rh.Enabled && len(rh.Pools) == 0 {
+		return fmt.Errorf("robinhood requires monitored pools")
+	}
+	if _, ok := hexAddress(rh.Manager); !ok {
+		return fmt.Errorf("robinhood manager must be an address")
+	}
+	quote, ok := hexAddress(rh.Quote)
+	if !ok {
+		return fmt.Errorf("robinhood quote must be an address")
+	}
+	symbols := map[string]bool{}
+	pools := map[string]bool{}
+	for _, pool := range rh.Pools {
+		if pool.Symbol == "" || strings.ContainsAny(pool.Symbol, " \t") {
+			return fmt.Errorf("robinhood pool symbol must be nonempty")
+		}
+		if symbols[pool.Symbol] {
+			return fmt.Errorf("robinhood symbol %s is duplicated", pool.Symbol)
+		}
+		symbols[pool.Symbol] = true
+		id, ok := hexWord(pool.PoolID)
+		if !ok {
+			return fmt.Errorf("robinhood pool %s: pool_id must be 32 bytes", pool.Symbol)
+		}
+		if pools[id] {
+			return fmt.Errorf("robinhood pool %s is duplicated", pool.Symbol)
+		}
+		pools[id] = true
+		token0, ok0 := hexAddress(pool.Token0)
+		token1, ok1 := hexAddress(pool.Token1)
+		if !ok0 || !ok1 || token0 == token1 {
+			return fmt.Errorf("robinhood pool %s: token0 and token1 must be different addresses", pool.Symbol)
+		}
+		if (token0 == quote) == (token1 == quote) {
+			return fmt.Errorf("robinhood pool %s: exactly one token must be the quote", pool.Symbol)
+		}
+	}
+	return nil
+}
+
+func robinhoodSymbol(rh RobinhoodConfig, symbol string) bool {
+	for _, pool := range rh.Pools {
+		if pool.Symbol == symbol {
+			return true
+		}
+	}
+	return false
+}
+
+func hexAddress(s string) (string, bool) {
+	return hexFixed(s, 20)
+}
+
+func hexWord(s string) (string, bool) {
+	return hexFixed(s, 32)
+}
+
+func hexFixed(s string, n int) (string, bool) {
+	s = strings.ToLower(strings.TrimSpace(s))
+	if len(s) != 2+n*2 || !strings.HasPrefix(s, "0x") {
+		return "", false
+	}
+	if _, err := hex.DecodeString(s[2:]); err != nil {
+		return "", false
+	}
+	return s, true
 }

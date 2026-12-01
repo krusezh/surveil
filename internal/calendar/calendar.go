@@ -64,7 +64,7 @@ func (c *Calendar) sessions(m model.Market, at time.Time) []Session {
 }
 
 func (c *Calendar) Active(m model.Market, at time.Time) bool {
-	if m == model.Crypto || m == model.Solana {
+	if m == model.Crypto || m == model.Solana || m == model.Robinhood {
 		return true
 	}
 	_, ok := c.Current(m, at)

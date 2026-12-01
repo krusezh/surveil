@@ -56,7 +56,7 @@ docker compose logs -f --tail=50 surveil
 
 - [配置示例](configs/config.example.yaml)
 - [环境变量模板](configs/.env.example)
-- [注册教程](docs/signup.zh-CN.md)：Finnhub、Helius 和 Alpaca
+- [注册教程](docs/signup.zh-CN.md)：Finnhub、Helius、Alpaca 和 Alchemy
 
 | 市场 | 配置项 | 凭证 |
 | --- | --- | --- |
@@ -64,6 +64,7 @@ docker compose logs -f --tail=50 surveil
 | 美股：Finnhub | `markets.us_stock` | `FINNHUB_API_KEY` |
 | 美股：Alpaca IEX | `markets.us_stock`，`provider: alpaca` | `ALPACA_API_KEY`、`ALPACA_API_SECRET` |
 | Solana | `markets.solana` | `HELIUS_API_KEY` |
+| Robinhood Chain | `markets.robinhood` | `ALCHEMY_API_KEY` |
 
 - 示例默认关闭美股和 Solana。
 - Compose 可读取根目录 `.env`。
@@ -154,6 +155,16 @@ docker compose logs -f --tail=50 surveil
 - 未知字段省略。
 - 仅明确命中配置的风险或已知流动性不足时拦截告警。
 
+### Robinhood Chain
+
+指定 Uniswap v4 池子的价格和成交额。沿用 `threshold_up`、`threshold_down`、`change_up`、`change_down` 和 `volume`。这条行情没有 24 小时成交额，所以 `min_liquidity_24h` 会被拒绝。
+
+- 需要 `ALCHEMY_API_KEY`。钥匙拼在 `ws_url` 后面，不要写进配置文件。
+- 每个池子要填 `symbol`、`pool_id`，以及池子币种顺序下的 `token0` / `token1`。其中一边必须是配置的 `quote`，默认是 USDG。
+- 价格是这笔交换之后的池子价格，单位是 USDG。成交额是这笔交换的 USDG 数量。
+- 这是池子成交价。流动性薄时会偏离正股参考价。
+- 改池子清单可以重载。改 `manager`、`quote` 或 `ws_url` 需要重启。
+
 ## 日常操作
 
 | 操作 | 命令 |
@@ -175,6 +186,7 @@ docker compose logs -f --tail=50 surveil
 - 美股节假日、提前收市和盘前盘后。
 - Solana 流动性阈值、铸币/冻结权限拦截和风险等级。
 - Solana 钱包列表从空变非空，或反向切换。
+- Robinhood Chain 的 manager、计价代币或 WebSocket 地址。
 
 ### 健康检查与投递
 
@@ -187,7 +199,7 @@ docker compose logs -f --tail=50 surveil
 
 连接要求：
 
-- 加密货币和 Solana 流始终需要连接。
+- 加密货币、Solana 和 Robinhood Chain 流始终需要连接。
 - 美股仅在配置的交易时段需要连接。
 - Webhook 空闲时不要求定时收到事件。
 

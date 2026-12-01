@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -49,9 +50,12 @@ func Sanitize(err error, endpoints ...string) error {
 			password, _ := u.User.Password()
 			secrets = append(secrets, password)
 		}
-		if path, ok := strings.CutPrefix(u.Path, "/bot"); ok {
-			token, _, _ := strings.Cut(path, "/")
+		if bot, ok := strings.CutPrefix(u.Path, "/bot"); ok {
+			token, _, _ := strings.Cut(bot, "/")
 			secrets = append(secrets, token)
+		}
+		if base := path.Base(u.Path); len(base) >= 16 {
+			secrets = append(secrets, base)
 		}
 		for _, secret := range secrets {
 			if secret != "" {

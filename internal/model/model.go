@@ -5,9 +5,10 @@ import "time"
 type Market string
 
 const (
-	Crypto  Market = "crypto"
-	USStock Market = "us_stock"
-	Solana  Market = "solana"
+	Crypto    Market = "crypto"
+	USStock   Market = "us_stock"
+	Solana    Market = "solana"
+	Robinhood Market = "robinhood"
 )
 
 type VolumeKind uint8
