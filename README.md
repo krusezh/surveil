@@ -168,9 +168,11 @@ Enrichment:
 
 Restart required for:
 
-- Provider or endpoint changes.
-- Proxy or credential changes.
-- Market enablement or server changes.
+- Provider, endpoint, proxy, or credential changes.
+- Market enablement, Solana mode, PumpPortal, or the listen address.
+- Pipeline capacities, worker count, and Telegram delivery settings.
+- US holiday calendars, early closes, and extended hours.
+- Solana liquidity floor, mint and freeze blocks, and blocked risk levels.
 - Switching between an empty and nonempty Solana wallet list.
 
 ### Health and delivery
@@ -180,6 +182,7 @@ Restart required for:
 - The application is starting or stopping.
 - A required source is disconnected.
 - A required source's transport heartbeat is over 90 seconds old.
+- A required source's transaction parser is paused for more than a minute.
 
 Connection requirements:
 

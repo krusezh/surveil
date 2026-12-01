@@ -200,7 +200,7 @@ func (a *application) health(w http.ResponseWriter, _ *http.Request) {
 		health := source.Health()
 		active := a.cal.Active(source.Market(), now)
 		sources[source.Name()] = sourceHealth{health, active}
-		ready = ready && guard.Healthy(health, active, now)
+		ready = ready && guard.Ready(health, active, now)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	if !ready {

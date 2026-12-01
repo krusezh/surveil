@@ -92,6 +92,9 @@ func (e *Engine) Process(ev model.MarketEvent) []model.RawSignal {
 	if ev.Epoch != e.epoch(ev.SourceID) {
 		return nil
 	}
+	if ev.EventTime.UnixNano() < 0 {
+		return nil
+	}
 	c := e.snap.Config
 	switch ev.SourceID {
 	case "binance_spot", "binance_futures":
@@ -235,6 +238,9 @@ func (s *symbolState) add(ev model.MarketEvent) {
 		delta = ev.QuoteVolume
 	}
 	n := ev.EventTime.UnixNano() / int64(bucketWidth)
+	if n < 0 {
+		return
+	}
 	b := &s.buckets[n%int64(bucketCount)]
 	if b.number != n {
 		*b = bucket{number: n, first: ev.EventTime, open: ev.Price, high: ev.Price, low: ev.Price}

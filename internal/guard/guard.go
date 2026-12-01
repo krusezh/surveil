@@ -30,6 +30,11 @@ func Healthy(h adapter.Health, active bool, now time.Time) bool {
 	return !active || h.Connected && (h.Passive || now.Sub(h.LastTransportAt) <= 90*time.Second)
 }
 
+func Ready(h adapter.Health, active bool, now time.Time) bool {
+	stalled := h.PausedUntil != 0 && time.Unix(h.PausedUntil, 0).Sub(now) > time.Minute
+	return Healthy(h, active, now) && !stalled
+}
+
 func Watch(ctx context.Context, sources []adapter.Adapter, resets map[string]chan struct{}, cal *calendar.Calendar, report func(string, string)) {
 	t := time.NewTicker(15 * time.Second)
 	defer t.Stop()

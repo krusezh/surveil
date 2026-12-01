@@ -51,6 +51,8 @@ func TestHealthRequiresActiveTransportsButNotWebhookTraffic(t *testing.T) {
 		{"fresh", adapter.Health{Connected: true, LastTransportAt: time.Now()}, 200},
 		{"stale", adapter.Health{Connected: true, LastTransportAt: time.Now().Add(-91 * time.Second)}, 503},
 		{"passive", adapter.Health{Connected: true, Passive: true}, 200},
+		{"parser paused", adapter.Health{Connected: true, Passive: true, PausedUntil: time.Now().Add(time.Hour).Unix()}, 503},
+		{"parser pause brief", adapter.Health{Connected: true, Passive: true, PausedUntil: time.Now().Add(30 * time.Second).Unix()}, 200},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a.sources = []adapter.Adapter{&healthSource{State: &adapter.State{ID: "test", MarketKind: model.Solana}, snapshot: tc.health}}

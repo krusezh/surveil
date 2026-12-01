@@ -90,6 +90,63 @@ func TestTelegramRetries429AndStopsOnPermanentError(t *testing.T) {
 	}
 }
 
+func TestThresholdAlertOmitsFlatChange(t *testing.T) {
+	price := model.MarketEvent{Symbol: "BTCUSDT", Price: 100, Currency: "USDT"}
+	threshold := Format(model.Alert{Signal: model.RawSignal{RuleID: "break", Direction: "threshold_up", Event: price}})
+	if strings.Contains(threshold, "Change:") || !strings.Contains(threshold, "Price:") {
+		t.Fatalf("threshold text = %s", threshold)
+	}
+	change := Format(model.Alert{Signal: model.RawSignal{RuleID: "move", Direction: "change_up", ChangePercent: 3, Event: price}})
+	if !strings.Contains(change, "Change: +3.00%") {
+		t.Fatalf("change text = %s", change)
+	}
+	volume := Format(model.Alert{Signal: model.RawSignal{RuleID: "vol", Direction: "volume", ChangePercent: -1.5, WindowVolume: 10, Event: price}})
+	if !strings.Contains(volume, "Change: -1.50%") {
+		t.Fatalf("priced volume text = %s", volume)
+	}
+	plain := Format(model.Alert{Signal: model.RawSignal{RuleID: "vol", Direction: "volume", WindowVolume: 10, Event: price}})
+	if strings.Contains(plain, "Change:") {
+		t.Fatalf("volume without a price condition printed a change: %s", plain)
+	}
+}
+
+func TestStormSendsSystemAlertsSeparately(t *testing.T) {
+	texts := make(chan string, 4)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Text string }
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		texts <- body.Text
+		fmt.Fprint(w, `{"ok":true}`)
+	}))
+	defer server.Close()
+	c := config.Defaults()
+	c.Notify.Telegram.StormThreshold = 2
+	c.Notify.Telegram.StormWindow = time.Hour
+	n, _ := New(c)
+	n.URL = server.URL
+	n.chat.rate = 1000
+	in := make(chan model.Alert, 3)
+	in <- model.Alert{Signal: model.RawSignal{RuleID: "test", Event: model.MarketEvent{Symbol: "BTCUSDT"}}}
+	in <- model.Alert{Signal: model.RawSignal{RuleID: "test", Event: model.MarketEvent{Symbol: "ETHUSDT"}}}
+	in <- model.Alert{System: "helius: parser paused"}
+	close(in)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	n.Run(ctx, in)
+	if len(texts) != 2 {
+		t.Fatalf("messages = %d", len(texts))
+	}
+	storm, system := <-texts, <-texts
+	if !strings.Contains(storm, "2 alerts") || strings.Contains(storm, "SYSTEM") {
+		t.Fatalf("storm text = %s", storm)
+	}
+	if !strings.Contains(system, "Surveil SYSTEM") || !strings.Contains(system, "parser paused") {
+		t.Fatalf("system text = %s", system)
+	}
+}
+
 func TestLogOnlyDeliveryUpdatesHealthCounters(t *testing.T) {
 	c := config.Defaults()
 	c.Notify.Telegram.Enabled = false

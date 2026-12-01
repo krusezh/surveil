@@ -19,6 +19,7 @@ func TestTradesRespectSessionBoundariesAndResetDaily(t *testing.T) {
 		t.Run(provider, func(t *testing.T) {
 			c := config.Defaults()
 			c.Markets.USStock.Provider = provider
+			c.Markets.USStock.Symbols = []string{"SPY"}
 			cal, err := calendar.New(c)
 			if err != nil {
 				t.Fatal(err)
@@ -65,6 +66,38 @@ func TestTradesRespectSessionBoundariesAndResetDaily(t *testing.T) {
 				t.Fatalf("session changes did not invalidate baselines: %d", a.Generation.Load())
 			}
 		})
+	}
+}
+
+func TestUnwatchedAnchorStaysOutOfTheQuoteQueue(t *testing.T) {
+	c := config.Defaults()
+	c.Markets.USStock.Symbols = []string{"AAPL"}
+	cal, err := calendar.New(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := New(config.NewStore(c), cal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Begin()
+	quotes := make(chan model.MarketEvent, 4)
+	sink := &adapter.EventSink{Quotes: quotes}
+	open := time.Date(2026, 3, 9, 13, 30, 0, 0, time.UTC)
+	frame := func(symbol string) []byte {
+		return fmt.Appendf(nil, `{"type":"trade","data":[{"s":%q,"p":100,"v":2,"t":%d}]}`, symbol, open.UnixMilli())
+	}
+	if err := a.consume(context.Background(), sink, frame("SPY"), open); err != nil {
+		t.Fatal(err)
+	}
+	if len(quotes) != 0 {
+		t.Fatal("unwatched SPY trade entered the quote queue")
+	}
+	if err := a.consume(context.Background(), sink, frame("AAPL"), open); err != nil {
+		t.Fatal(err)
+	}
+	if len(quotes) != 1 || (<-quotes).Symbol != "AAPL" {
+		t.Fatal("watched trade was dropped")
 	}
 }
 

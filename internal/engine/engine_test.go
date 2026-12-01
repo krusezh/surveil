@@ -153,6 +153,20 @@ func TestSmartMoneyCountsIndependentWalletsPerRuleWindow(t *testing.T) {
 	}
 }
 
+func TestPreEpochQuoteIsIgnored(t *testing.T) {
+	e, _ := testEngine(config.Rule{ID: "break", Market: model.Crypto, Type: "threshold_up", Threshold: 1})
+	ev := quote(0, 100, 1, model.VolumeDeltaQuote)
+	ev.EventTime = time.UnixMilli(-10000)
+	defer func() {
+		if recover() != nil {
+			t.Fatal("pre-epoch quote panicked")
+		}
+	}()
+	if got := e.Process(ev); len(got) != 0 {
+		t.Fatalf("pre-epoch quote produced %+v", got)
+	}
+}
+
 func TestAbsoluteVolumeDoesNotRequireRelativeBaseline(t *testing.T) {
 	e, _ := testEngine(config.Rule{ID: "absolute", Market: model.Crypto, Type: "volume",
 		Window: 10 * time.Second, MinVolume: 20})

@@ -189,7 +189,7 @@ func (h *Helius) Run(ctx context.Context, sink *adapter.EventSink, reset <-chan 
 					if err := wsjson.Write(ctx, conn, request); err != nil {
 						return err
 					}
-					if err := adapter.Wait(ctx, 110*time.Millisecond); err != nil {
+					if err := adapter.Wait(ctx, config.SolanaSubscribePace); err != nil {
 						return err
 					}
 				}

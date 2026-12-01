@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"time"
 
 	"github.com/coder/websocket"
@@ -131,6 +132,11 @@ func (a *Adapter) consume(ctx context.Context, sink *adapter.EventSink, data []b
 			}
 		}
 	}
+	for _, ev := range events {
+		if ev.EventTime.UnixNano() < 0 {
+			return fmt.Errorf("event time before unix epoch")
+		}
+	}
 	session, active := a.cal.Current(model.USStock, now)
 	if !active {
 		return nil
@@ -139,8 +145,9 @@ func (a *Adapter) consume(ctx context.Context, sink *adapter.EventSink, data []b
 		a.Generation.Add(1)
 		a.sessionStart = session.Start
 	}
+	watched := a.store.Load().Config.Markets.USStock.Symbols
 	for _, ev := range events {
-		if !ev.EventTime.Before(session.Start) && ev.EventTime.Before(session.End) {
+		if slices.Contains(watched, ev.Symbol) && !ev.EventTime.Before(session.Start) && ev.EventTime.Before(session.End) {
 			sink.Emit(ctx, a.State, ev)
 		}
 	}

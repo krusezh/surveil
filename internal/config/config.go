@@ -14,6 +14,11 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+const (
+	SolanaSubscribePace = 110 * time.Millisecond
+	SolanaWalletLimit   = int((time.Minute - 5*time.Second) / SolanaSubscribePace)
+)
+
 type Config struct {
 	Server   Server   `yaml:"server"`
 	Pipeline Pipeline `yaml:"pipeline"`
@@ -236,6 +241,9 @@ func (c Config) Validate() error {
 	if s.Enabled && len(s.Wallets) == 0 && !s.PumpPortal {
 		return fmt.Errorf("solana requires watched wallets or pumpportal")
 	}
+	if s.Enabled && s.Mode == "ws" && len(s.Wallets) > SolanaWalletLimit {
+		return fmt.Errorf("solana wallets exceed %d, the subscribe pacing budget", SolanaWalletLimit)
+	}
 	ids := make(map[string]bool)
 	for _, r := range c.Rules {
 		if r.ID == "" || ids[r.ID] {
@@ -244,6 +252,18 @@ func (c Config) Validate() error {
 		ids[r.ID] = true
 		if !slices.Contains([]model.Market{model.Crypto, model.USStock, model.Solana}, r.Market) {
 			return fmt.Errorf("rule %s: unknown market", r.ID)
+		}
+		for _, symbol := range r.Symbols {
+			switch r.Market {
+			case model.Crypto:
+				if symbol != strings.ToUpper(symbol) || !strings.HasSuffix(symbol, "USDT") && !strings.HasSuffix(symbol, "USDC") {
+					return fmt.Errorf("rule %s: symbol %q must use uppercase USDT/USDC notation", r.ID, symbol)
+				}
+			case model.USStock:
+				if u.Enabled && !slices.Contains(u.Symbols, symbol) {
+					return fmt.Errorf("rule %s: symbol %q is not in the US stock watchlist", r.ID, symbol)
+				}
+			}
 		}
 		if r.Cooldown < 0 {
 			return fmt.Errorf("rule %s: negative cooldown", r.ID)

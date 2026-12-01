@@ -122,6 +122,46 @@ func TestStockLimitIncludesAnchorAndIEXVolumeCapability(t *testing.T) {
 	}
 }
 
+func TestRuleSymbolsAndWalletSubscribeBudget(t *testing.T) {
+	c := Defaults()
+	c.Notify.Telegram.Enabled = false
+	c.Rules = []Rule{{ID: "case", Market: "crypto", Type: "threshold_up", Threshold: 1, Symbols: []string{"btcusdt"}}}
+	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "btcusdt") {
+		t.Fatalf("lowercase crypto rule symbol accepted: %v", err)
+	}
+	c.Rules[0].Symbols = []string{"BTCUSDT"}
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	c.Markets.USStock.Enabled = true
+	c.Markets.USStock.Symbols = []string{"AAPL"}
+	c.Secrets.Finnhub = "test-key"
+	c.Rules = []Rule{{ID: "stock", Market: "us_stock", Type: "threshold_up", Threshold: 1, Symbols: []string{"NVDA"}}}
+	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "NVDA") {
+		t.Fatalf("unwatched US rule symbol accepted: %v", err)
+	}
+	c.Rules[0].Symbols = []string{"AAPL"}
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	c.Markets.Solana.Enabled = true
+	c.Markets.Solana.Mode = "ws"
+	c.Secrets.Helius = "test-key"
+	c.Markets.Solana.Wallets = make([]string, 500)
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	c.Markets.Solana.Wallets = make([]string, 501)
+	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "subscribe") {
+		t.Fatalf("oversized wallet list accepted: %v", err)
+	}
+	c.Markets.Solana.Mode = "webhook"
+	c.Secrets.Webhook = "test-secret"
+	if err := c.Validate(); err != nil {
+		t.Fatalf("webhook wallet list is not paced: %v", err)
+	}
+}
+
 func TestWalletReloadKeepsSourceTopologyStable(t *testing.T) {
 	t.Setenv("HELIUS_API_KEY", "fixture-key")
 	for _, tc := range []struct {

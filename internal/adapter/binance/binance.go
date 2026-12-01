@@ -139,12 +139,16 @@ func decode(data []byte) ([]model.MarketEvent, error) {
 		if kind == model.VolumeDeltaQuote {
 			volume *= price
 		}
+		at := time.UnixMilli(t.Time)
+		if at.UnixNano() < 0 {
+			return nil, fmt.Errorf("event time before unix epoch")
+		}
 		currency := "USDT"
 		if strings.HasSuffix(t.Symbol, "USDC") {
 			currency = "USDC"
 		}
 		out = append(out, model.MarketEvent{Symbol: t.Symbol, Currency: currency, Price: price,
-			QuoteVolume: volume, VolumeKind: kind, EventTime: time.UnixMilli(t.Time)})
+			QuoteVolume: volume, VolumeKind: kind, EventTime: at})
 	}
 	return out, nil
 }

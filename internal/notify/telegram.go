@@ -142,6 +142,7 @@ func (n *Notifier) Run(ctx context.Context, in <-chan model.Alert) {
 				return
 			}
 			batch := []model.Alert{alert}
+			var systems []model.Alert
 			if alert.System == "" && len(in)+1 >= n.cfg.Notify.Telegram.StormThreshold {
 				timer := time.NewTimer(n.cfg.Notify.Telegram.StormWindow)
 			collect:
@@ -150,6 +151,10 @@ func (n *Notifier) Run(ctx context.Context, in <-chan model.Alert) {
 					case next, open := <-in:
 						if !open {
 							break collect
+						}
+						if next.System != "" {
+							systems = append(systems, next)
+							continue
 						}
 						batch = append(batch, next)
 					case <-timer.C:
@@ -161,13 +166,18 @@ func (n *Notifier) Run(ctx context.Context, in <-chan model.Alert) {
 				}
 				timer.Stop()
 			}
-			text := Format(batch[0])
+			texts := []string{Format(batch[0])}
 			if len(batch) > 1 {
-				text = summary(batch)
+				texts = []string{summary(batch)}
 			}
-			for _, part := range split(text) {
-				if err := n.send(ctx, part); err != nil {
-					slog.Error("notification failed", "error", err)
+			for _, system := range systems {
+				texts = append(texts, Format(system))
+			}
+			for _, text := range texts {
+				for _, part := range split(text) {
+					if err := n.send(ctx, part); err != nil {
+						slog.Error("notification failed", "error", err)
+					}
 				}
 			}
 		}
@@ -235,7 +245,10 @@ func Format(a model.Alert) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s %s [%s]\n%s (%s)\n", ev.Market, ev.Symbol, ev.SourceID, s.RuleID, s.Direction)
 	if ev.Price > 0 {
-		fmt.Fprintf(&b, "Price: %.8g %s\nChange: %+.2f%%\n", ev.Price, ev.Currency, s.ChangePercent)
+		fmt.Fprintf(&b, "Price: %.8g %s\n", ev.Price, ev.Currency)
+		if s.Direction == "change_up" || s.Direction == "change_down" || s.Direction == "volume" && s.ChangePercent != 0 {
+			fmt.Fprintf(&b, "Change: %+.2f%%\n", s.ChangePercent)
+		}
 	}
 	if s.WindowVolume > 0 {
 		fmt.Fprintf(&b, "Volume: %.4g %s (%.2fx)\n", s.WindowVolume, ev.Currency, s.VolumeRatio)

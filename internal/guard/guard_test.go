@@ -41,6 +41,7 @@ func TestWatchChecksHeartbeatWithoutTreatingQuietMarketsAsOutages(t *testing.T) 
 		{"stale", model.Crypto, adapter.Health{Connected: true, LastTransportAt: now.Add(-91 * time.Second)}, now, true, true},
 		{"disconnected", model.Solana, adapter.Health{}, now, true, false},
 		{"quiet webhook", model.Solana, adapter.Health{Connected: true, Passive: true}, now, false, false},
+		{"parser paused", model.Solana, adapter.Health{Connected: true, Passive: true, PausedUntil: now.Add(time.Hour).Unix()}, now, false, false},
 		{"closed stocks", model.USStock, adapter.Health{}, now.AddDate(0, 0, -2), false, false},
 		{"open stocks", model.USStock, adapter.Health{}, now, true, false},
 	} {

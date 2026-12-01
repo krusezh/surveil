@@ -32,6 +32,13 @@ func TestTradeAndRollingVolumeHaveDifferentSemantics(t *testing.T) {
 	}
 }
 
+func TestPreEpochTradeIsABadFrame(t *testing.T) {
+	_, err := decode([]byte(`{"e":"aggTrade","E":-10000,"s":"BTCUSDT","p":"100","q":"2"}`))
+	if err == nil || !strings.Contains(err.Error(), "epoch") {
+		t.Fatalf("pre-epoch trade accepted: %v", err)
+	}
+}
+
 func TestLargeWatchlistSubscribesAfterConnectingAndSkipsBadFrame(t *testing.T) {
 	c := config.Defaults()
 	c.Markets.Crypto.AllMarket = true
