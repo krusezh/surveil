@@ -4,8 +4,8 @@ import (
 	"slices"
 	"time"
 
-	"surveil/internal/config"
-	"surveil/internal/model"
+	"github.com/krusezh/surveil/internal/config"
+	"github.com/krusezh/surveil/internal/model"
 )
 
 type Calendar struct {

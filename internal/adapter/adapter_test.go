@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"surveil/internal/model"
+	"github.com/krusezh/surveil/internal/model"
 )
 
 func TestQuoteOverflowInvalidatesDeltaEpoch(t *testing.T) {

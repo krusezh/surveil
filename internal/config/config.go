@@ -10,8 +10,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/krusezh/surveil/internal/model"
 	"gopkg.in/yaml.v3"
-	"surveil/internal/model"
 )
 
 type Config struct {

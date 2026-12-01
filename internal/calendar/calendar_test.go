@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"surveil/internal/config"
-	"surveil/internal/model"
+	"github.com/krusezh/surveil/internal/config"
+	"github.com/krusezh/surveil/internal/model"
 )
 
 func TestCalendarBoundaries(t *testing.T) {

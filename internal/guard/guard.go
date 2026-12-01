@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"surveil/internal/adapter"
-	"surveil/internal/calendar"
+	"github.com/krusezh/surveil/internal/adapter"
+	"github.com/krusezh/surveil/internal/calendar"
 )
 
 type Cooldown map[string]time.Time

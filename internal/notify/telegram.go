@@ -11,9 +11,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"surveil/internal/adapter"
-	"surveil/internal/config"
-	"surveil/internal/model"
+	"github.com/krusezh/surveil/internal/adapter"
+	"github.com/krusezh/surveil/internal/config"
+	"github.com/krusezh/surveil/internal/model"
 )
 
 type bucket struct {

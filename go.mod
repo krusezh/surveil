@@ -1,4 +1,4 @@
-module surveil
+module github.com/krusezh/surveil
 
 go 1.27.4
 

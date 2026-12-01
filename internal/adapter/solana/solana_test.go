@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"surveil/internal/adapter"
-	"surveil/internal/config"
-	"surveil/internal/model"
+	"github.com/krusezh/surveil/internal/adapter"
+	"github.com/krusezh/surveil/internal/config"
+	"github.com/krusezh/surveil/internal/model"
 )
 
 func sampleTransaction(t *testing.T) Transaction {

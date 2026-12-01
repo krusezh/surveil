@@ -16,17 +16,17 @@ import (
 	"syscall"
 	"time"
 
-	"surveil/internal/adapter"
-	"surveil/internal/adapter/binance"
-	"surveil/internal/adapter/solana"
-	"surveil/internal/adapter/usstock"
-	"surveil/internal/calendar"
-	"surveil/internal/config"
-	"surveil/internal/engine"
-	"surveil/internal/enrich"
-	"surveil/internal/guard"
-	"surveil/internal/model"
-	"surveil/internal/notify"
+	"github.com/krusezh/surveil/internal/adapter"
+	"github.com/krusezh/surveil/internal/adapter/binance"
+	"github.com/krusezh/surveil/internal/adapter/solana"
+	"github.com/krusezh/surveil/internal/adapter/usstock"
+	"github.com/krusezh/surveil/internal/calendar"
+	"github.com/krusezh/surveil/internal/config"
+	"github.com/krusezh/surveil/internal/engine"
+	"github.com/krusezh/surveil/internal/enrich"
+	"github.com/krusezh/surveil/internal/guard"
+	"github.com/krusezh/surveil/internal/model"
+	"github.com/krusezh/surveil/internal/notify"
 )
 
 func main() {

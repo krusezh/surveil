@@ -10,10 +10,10 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
-	"surveil/internal/adapter"
-	"surveil/internal/calendar"
-	"surveil/internal/config"
-	"surveil/internal/model"
+	"github.com/krusezh/surveil/internal/adapter"
+	"github.com/krusezh/surveil/internal/calendar"
+	"github.com/krusezh/surveil/internal/config"
+	"github.com/krusezh/surveil/internal/model"
 )
 
 type Adapter struct {

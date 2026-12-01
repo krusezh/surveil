@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"surveil/internal/config"
-	"surveil/internal/model"
+	"github.com/krusezh/surveil/internal/config"
+	"github.com/krusezh/surveil/internal/model"
 )
 
 func TestMintAuthorityUnknownRenouncedAndRetained(t *testing.T) {

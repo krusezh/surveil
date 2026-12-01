@@ -14,11 +14,11 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/krusezh/surveil/internal/adapter"
+	"github.com/krusezh/surveil/internal/config"
+	"github.com/krusezh/surveil/internal/model"
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/sync/singleflight"
-	"surveil/internal/adapter"
-	"surveil/internal/config"
-	"surveil/internal/model"
 )
 
 type cached struct {

@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"surveil/internal/config"
-	"surveil/internal/model"
+	"github.com/krusezh/surveil/internal/config"
+	"github.com/krusezh/surveil/internal/model"
 )
 
 func testEngine(rules ...config.Rule) (*Engine, *uint64) {

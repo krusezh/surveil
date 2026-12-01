@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/krusezh/surveil/internal/model"
 	"golang.org/x/sync/errgroup"
-	"surveil/internal/model"
 )
 
 type Health struct {

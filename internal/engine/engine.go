@@ -8,9 +8,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"surveil/internal/config"
-	"surveil/internal/guard"
-	"surveil/internal/model"
+	"github.com/krusezh/surveil/internal/config"
+	"github.com/krusezh/surveil/internal/guard"
+	"github.com/krusezh/surveil/internal/model"
 )
 
 const bucketWidth = 5 * time.Second

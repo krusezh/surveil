@@ -10,8 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"surveil/internal/config"
-	"surveil/internal/model"
+	"github.com/krusezh/surveil/internal/config"
+	"github.com/krusezh/surveil/internal/model"
 )
 
 func TestSingleflightPreservesPartialMetricsAndEachRule(t *testing.T) {

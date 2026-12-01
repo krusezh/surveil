@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"surveil/internal/adapter"
-	"surveil/internal/calendar"
-	"surveil/internal/config"
-	"surveil/internal/model"
+	"github.com/krusezh/surveil/internal/adapter"
+	"github.com/krusezh/surveil/internal/calendar"
+	"github.com/krusezh/surveil/internal/config"
+	"github.com/krusezh/surveil/internal/model"
 )
 
 func TestTradesRespectSessionBoundariesAndResetDaily(t *testing.T) {
