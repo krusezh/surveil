@@ -1,0 +1,41 @@
+# Binaries and build output
+/surveil
+/bin/
+/build/
+/dist/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.*
+__debug_bin*
+
+# Go workspace
+go.work
+go.work.sum
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+configs/config.yaml
+configs/*.local.yaml
+*.pem
+*.key
+
+# Runtime data and logs
+*.log
+logs/
+data/
+
+# Editor and OS files
+.DS_Store
+._*
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
