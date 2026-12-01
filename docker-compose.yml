@@ -8,6 +8,7 @@ services:
     security_opt: [no-new-privileges:true]
     stop_grace_period: 7s
     environment:
+      TZ: ${TZ:-Asia/Shanghai}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
       FINNHUB_API_KEY: ${FINNHUB_API_KEY:-}

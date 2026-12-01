@@ -2,10 +2,10 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -48,17 +48,18 @@ type Telegram struct {
 type Markets struct {
 	Crypto  CryptoConfig `yaml:"crypto"`
 	USStock StockConfig  `yaml:"us_stock"`
-	AShare  AShareConfig `yaml:"a_share"`
 	Solana  SolanaConfig `yaml:"solana"`
 }
 
 type CryptoConfig struct {
-	Enabled   bool     `yaml:"enabled"`
-	Spot      bool     `yaml:"spot"`
-	Futures   bool     `yaml:"futures"`
-	AllMarket bool     `yaml:"all_market"`
-	ProxyURL  string   `yaml:"proxy_url"`
-	Symbols   []string `yaml:"symbols"`
+	Enabled    bool     `yaml:"enabled"`
+	Spot       bool     `yaml:"spot"`
+	Futures    bool     `yaml:"futures"`
+	AllMarket  bool     `yaml:"all_market"`
+	ProxyURL   string   `yaml:"proxy_url"`
+	SpotURL    string   `yaml:"spot_url"`
+	FuturesURL string   `yaml:"futures_url"`
+	Symbols    []string `yaml:"symbols"`
 }
 
 type StockConfig struct {
@@ -69,15 +70,6 @@ type StockConfig struct {
 	ExtendedHours bool              `yaml:"extended_hours"`
 	Holidays      []string          `yaml:"holidays"`
 	EarlyCloses   map[string]string `yaml:"early_closes"`
-}
-
-type AShareConfig struct {
-	Enabled  bool          `yaml:"enabled"`
-	Provider string        `yaml:"provider"`
-	ProxyURL string        `yaml:"proxy_url"`
-	Symbols  []string      `yaml:"symbols"`
-	Interval time.Duration `yaml:"interval"`
-	Holidays []string      `yaml:"holidays"`
 }
 
 type SolanaConfig struct {
@@ -122,8 +114,9 @@ func Defaults() Config {
 	c.Server.ListenAddr = "127.0.0.1:8080"
 	c.Pipeline = Pipeline{Quotes: 4096, Critical: 512, Signals: 256, Alerts: 256, Workers: 4}
 	c.Notify.Telegram = Telegram{Enabled: true, ChatType: "private", StormThreshold: 10, StormWindow: 3 * time.Second}
+	c.Markets.Crypto.SpotURL = "wss://stream.binance.com:9443/stream"
+	c.Markets.Crypto.FuturesURL = "wss://fstream.binance.com/market/stream"
 	c.Markets.USStock.Provider = "finnhub"
-	c.Markets.AShare = AShareConfig{Provider: "tencent", ProxyURL: "direct", Interval: 3 * time.Second}
 	c.Markets.Solana = SolanaConfig{Mode: "ws", BlockMint: true, BlockFreeze: true, BlockedRiskLevels: []string{"danger"}}
 	return c
 }
@@ -140,7 +133,7 @@ func Load(path string) (Config, error) {
 	if err := d.Decode(&c); err != nil {
 		return c, err
 	}
-	for _, symbols := range []*[]string{&c.Markets.Crypto.Symbols, &c.Markets.USStock.Symbols, &c.Markets.AShare.Symbols, &c.Markets.Solana.Wallets} {
+	for _, symbols := range []*[]string{&c.Markets.Crypto.Symbols, &c.Markets.USStock.Symbols, &c.Markets.Solana.Wallets} {
 		slices.Sort(*symbols)
 		*symbols = slices.Compact(*symbols)
 	}
@@ -154,6 +147,29 @@ func Load(path string) (Config, error) {
 }
 
 func (c Config) Validate() error {
+	for _, field := range []struct{ name, value string }{
+		{"notify.telegram.proxy_url", c.Notify.Telegram.ProxyURL},
+		{"markets.crypto.proxy_url", c.Markets.Crypto.ProxyURL},
+		{"markets.us_stock.proxy_url", c.Markets.USStock.ProxyURL},
+		{"markets.solana.proxy_url", c.Markets.Solana.ProxyURL},
+	} {
+		if field.value == "" || field.value == "direct" {
+			continue
+		}
+		u, err := url.Parse(field.value)
+		if err != nil || u.Hostname() == "" || u.Scheme != "http" && u.Scheme != "https" {
+			return fmt.Errorf("%s must be direct or an HTTP(S) URL", field.name)
+		}
+	}
+	for _, field := range []struct{ name, value string }{
+		{"spot_url", c.Markets.Crypto.SpotURL},
+		{"futures_url", c.Markets.Crypto.FuturesURL},
+	} {
+		u, err := url.Parse(field.value)
+		if err != nil || u.Hostname() == "" || u.Fragment != "" || u.Scheme != "ws" && u.Scheme != "wss" {
+			return fmt.Errorf("markets.crypto.%s must be a WS(S) URL without a fragment", field.name)
+		}
+	}
 	p := c.Pipeline
 	if p.Quotes < 1 || p.Critical < 1 || p.Signals < 1 || p.Alerts < 1 || p.Workers < 1 {
 		return fmt.Errorf("pipeline capacities and workers must be positive")
@@ -207,18 +223,6 @@ func (c Config) Validate() error {
 			return fmt.Errorf("%s subscriptions including SPY exceed %d", u.Provider, limit)
 		}
 	}
-	a := c.Markets.AShare
-	if a.Enabled && (a.Provider != "tencent" && a.Provider != "eastmoney" || a.Interval < 3*time.Second || len(a.Symbols) == 0) {
-		return fmt.Errorf("a_share requires tencent/eastmoney, symbols and interval >= 3s")
-	}
-	for _, symbol := range a.Symbols {
-		if len(symbol) != 8 || symbol[:2] != "sh" && symbol[:2] != "sz" && symbol[:2] != "bj" {
-			return fmt.Errorf("invalid a_share symbol %q", symbol)
-		}
-		if _, err := strconv.Atoi(symbol[2:]); err != nil {
-			return fmt.Errorf("invalid a_share code %q", symbol)
-		}
-	}
 	s := c.Markets.Solana
 	if s.Enabled && (s.Mode != "ws" && s.Mode != "webhook") {
 		return fmt.Errorf("solana mode must be ws or webhook")
@@ -229,13 +233,16 @@ func (c Config) Validate() error {
 	if s.Enabled && s.Mode == "webhook" && c.Secrets.Webhook == "" {
 		return fmt.Errorf("HELIUS_WEBHOOK_SECRET is required")
 	}
+	if s.Enabled && len(s.Wallets) == 0 && !s.PumpPortal {
+		return fmt.Errorf("solana requires watched wallets or pumpportal")
+	}
 	ids := make(map[string]bool)
 	for _, r := range c.Rules {
 		if r.ID == "" || ids[r.ID] {
 			return fmt.Errorf("rule IDs must be nonempty and unique: %q", r.ID)
 		}
 		ids[r.ID] = true
-		if !slices.Contains([]model.Market{model.Crypto, model.USStock, model.AShare, model.Solana}, r.Market) {
+		if !slices.Contains([]model.Market{model.Crypto, model.USStock, model.Solana}, r.Market) {
 			return fmt.Errorf("rule %s: unknown market", r.ID)
 		}
 		if r.Cooldown < 0 {
@@ -252,6 +259,9 @@ func (c Config) Validate() error {
 			}
 			if r.Type == "smart_money" && (r.Market != model.Solana || r.MinWallets < 1) {
 				return fmt.Errorf("rule %s: smart_money needs Solana and min_wallets >= 1", r.ID)
+			}
+			if r.Type == "smart_money" && s.Enabled && len(s.Wallets) == 0 {
+				return fmt.Errorf("rule %s: smart_money requires watched wallets", r.ID)
 			}
 			if (r.Type == "change_up" || r.Type == "change_down") && r.Threshold <= 0 {
 				return fmt.Errorf("rule %s: change threshold must be positive", r.ID)
@@ -270,7 +280,7 @@ func (c Config) Validate() error {
 			return fmt.Errorf("rule %s: unknown type %q", r.ID, r.Type)
 		}
 	}
-	for _, date := range append(slices.Clone(a.Holidays), u.Holidays...) {
+	for _, date := range u.Holidays {
 		if _, err := time.Parse(time.DateOnly, date); err != nil {
 			return fmt.Errorf("invalid holiday %q", date)
 		}
@@ -282,6 +292,13 @@ func (c Config) Validate() error {
 		if _, err := time.Parse("15:04", closeAt); err != nil {
 			return fmt.Errorf("invalid early close time %q", closeAt)
 		}
+	}
+	return nil
+}
+
+func (c Config) Warnings() []string {
+	if c.Markets.USStock.Enabled && len(c.Markets.USStock.Holidays) == 0 {
+		return []string{"us_stock holidays is empty; exchange holidays will be treated as trading days"}
 	}
 	return nil
 }
@@ -313,8 +330,11 @@ func static(c Config) Config {
 	c.Rules = nil
 	c.Markets.Crypto.Symbols = nil
 	c.Markets.USStock.Symbols = nil
-	c.Markets.AShare.Symbols = nil
-	c.Markets.Solana.Wallets = nil
+	if c.Markets.Solana.Enabled && len(c.Markets.Solana.Wallets) > 0 {
+		c.Markets.Solana.Wallets = []string{""}
+	} else {
+		c.Markets.Solana.Wallets = nil
+	}
 	return c
 }
 
@@ -343,8 +363,6 @@ func (c Config) SubscriptionKey(source string) string {
 		values = c.Markets.Crypto.Symbols
 	case "finnhub", "alpaca":
 		values = c.Markets.USStock.Symbols
-	case "tencent", "eastmoney":
-		values = c.Markets.AShare.Symbols
 	case "helius":
 		values = c.Markets.Solana.Wallets
 	}

@@ -7,6 +7,8 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
@@ -209,8 +211,8 @@ func (h *Helius) Run(ctx context.Context, sink *adapter.EventSink, reset <-chan 
 				if err := json.Unmarshal(data, &msg); err != nil {
 					return err
 				}
-				if len(msg.Error) > 0 {
-					return errors.New("Helius subscription rejected")
+				if len(msg.Error) > 0 && !bytes.Equal(msg.Error, []byte("null")) {
+					return &adapter.SubscriptionError{Message: fmt.Sprintf("Helius subscription rejected: %s", msg.Error)}
 				}
 				v := msg.Params.Result.Value
 				if msg.Method != "logsNotification" || !bytes.Equal(v.Err, []byte("null")) || v.Signature == "" {
@@ -276,6 +278,7 @@ func (h *Helius) parse(ctx context.Context, sink *adapter.EventSink) error {
 		if err != nil {
 			h.ParseFailures.Add(1)
 			h.DroppedParses.Add(uint64(len(batch)))
+			slog.Warn("transaction parsing failed", "source", h.ID, "error", err)
 			sink.Report(h.ID, "transaction parsing unavailable; unparsed events omitted")
 			var httpErr *adapter.HTTPError
 			if errors.As(err, &httpErr) {
@@ -318,6 +321,7 @@ func (h *Helius) parse(ctx context.Context, sink *adapter.EventSink) error {
 		if err := json.Unmarshal(raw, &txs); err != nil {
 			h.ParseFailures.Add(1)
 			h.DroppedParses.Add(uint64(len(batch)))
+			slog.Warn("transaction response invalid", "source", h.ID, "error", err)
 			sink.Report(h.ID, "unexpected transaction parser response")
 			continue
 		}

@@ -3,7 +3,7 @@ package usstock
 import (
 	"context"
 	"encoding/json"
-	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"time"
@@ -18,9 +18,10 @@ import (
 
 type Adapter struct {
 	*adapter.State
-	store  *config.Store
-	cal    *calendar.Calendar
-	client *http.Client
+	store        *config.Store
+	cal          *calendar.Calendar
+	client       *http.Client
+	sessionStart time.Time
 }
 
 func New(store *config.Store, cal *calendar.Calendar) (*Adapter, error) {
@@ -55,6 +56,7 @@ func (a *Adapter) Run(ctx context.Context, sink *adapter.EventSink, reset <-chan
 		var messages []struct {
 			Type string `json:"T"`
 			Msg  string `json:"msg"`
+			Code int    `json:"code"`
 		}
 		if err := wsjson.Read(ctx, conn, &messages); err != nil {
 			return err
@@ -70,71 +72,77 @@ func (a *Adapter) Run(ctx context.Context, sink *adapter.EventSink, reset <-chan
 			return err
 		}
 		if len(messages) != 1 || messages[0].Type != "success" || messages[0].Msg != "authenticated" {
-			return errors.New("Alpaca authentication rejected")
+			return &adapter.SubscriptionError{Message: fmt.Sprintf("Alpaca authentication rejected: %+v", messages)}
 		}
 		return wsjson.Write(ctx, conn, struct {
 			Action string   `json:"action"`
 			Trades []string `json:"trades"`
 		}{"subscribe", symbols})
 	}
-	var sessionStart time.Time
 	return adapter.RunWS(ctx, a.State, reset, func() string { return endpoint }, a.client, subscribe,
 		func(ctx context.Context, data []byte) error {
-			var events []model.MarketEvent
-			if a.ID == "finnhub" {
-				var frame struct {
-					Type string `json:"type"`
-					Data []struct {
-						Price  float64 `json:"p"`
-						Volume float64 `json:"v"`
-						Symbol string  `json:"s"`
-						Time   int64   `json:"t"`
-					} `json:"data"`
-				}
-				if err := json.Unmarshal(data, &frame); err != nil {
-					return err
-				}
-				if frame.Type == "error" {
-					return errors.New("Finnhub subscription rejected")
-				}
-				for _, trade := range frame.Data {
-					events = append(events, model.MarketEvent{Symbol: trade.Symbol, Price: trade.Price,
-						QuoteVolume: trade.Price * trade.Volume, Currency: "USD", EventTime: time.UnixMilli(trade.Time)})
-				}
-			} else {
-				var frames []struct {
-					Type   string    `json:"T"`
-					Symbol string    `json:"S"`
-					Price  float64   `json:"p"`
-					Volume float64   `json:"s"`
-					Time   time.Time `json:"t"`
-				}
-				if err := json.Unmarshal(data, &frames); err != nil {
-					return err
-				}
-				for _, trade := range frames {
-					if trade.Type == "error" {
-						return errors.New("Alpaca subscription rejected")
-					}
-					if trade.Type == "t" {
-						events = append(events, model.MarketEvent{Symbol: trade.Symbol, Price: trade.Price,
-							QuoteVolume: trade.Price * trade.Volume, Currency: "USD", EventTime: trade.Time})
-					}
-				}
-			}
-			session, active := a.cal.Current(model.USStock, time.Now())
-			if !active {
-				return nil
-			}
-			if !session.Start.Equal(sessionStart) {
-				a.Generation.Add(1)
-				sessionStart = session.Start
-			}
-			for _, ev := range events {
-				if !ev.EventTime.Before(session.Start) && ev.EventTime.Before(session.End) {
-					sink.Emit(ctx, a.State, ev)
-				}
-			}
-			return nil
+			return a.consume(ctx, sink, data, time.Now())
 		})
+}
+
+func (a *Adapter) consume(ctx context.Context, sink *adapter.EventSink, data []byte, now time.Time) error {
+	var events []model.MarketEvent
+	if a.ID == "finnhub" {
+		var frame struct {
+			Type  string `json:"type"`
+			Error string `json:"error"`
+			Data  []struct {
+				Price  float64 `json:"p"`
+				Volume float64 `json:"v"`
+				Symbol string  `json:"s"`
+				Time   int64   `json:"t"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(data, &frame); err != nil {
+			return err
+		}
+		if frame.Type == "error" {
+			return &adapter.SubscriptionError{Message: "Finnhub subscription rejected: " + frame.Error}
+		}
+		for _, trade := range frame.Data {
+			events = append(events, model.MarketEvent{Symbol: trade.Symbol, Price: trade.Price,
+				QuoteVolume: trade.Price * trade.Volume, Currency: "USD", EventTime: time.UnixMilli(trade.Time)})
+		}
+	} else {
+		var frames []struct {
+			Type   string    `json:"T"`
+			Symbol string    `json:"S"`
+			Price  float64   `json:"p"`
+			Volume float64   `json:"s"`
+			Time   time.Time `json:"t"`
+			Msg    string    `json:"msg"`
+			Code   int       `json:"code"`
+		}
+		if err := json.Unmarshal(data, &frames); err != nil {
+			return err
+		}
+		for _, trade := range frames {
+			if trade.Type == "error" {
+				return &adapter.SubscriptionError{Message: fmt.Sprintf("Alpaca subscription error %d: %s", trade.Code, trade.Msg)}
+			}
+			if trade.Type == "t" {
+				events = append(events, model.MarketEvent{Symbol: trade.Symbol, Price: trade.Price,
+					QuoteVolume: trade.Price * trade.Volume, Currency: "USD", EventTime: trade.Time})
+			}
+		}
+	}
+	session, active := a.cal.Current(model.USStock, now)
+	if !active {
+		return nil
+	}
+	if !session.Start.Equal(a.sessionStart) {
+		a.Generation.Add(1)
+		a.sessionStart = session.Start
+	}
+	for _, ev := range events {
+		if !ev.EventTime.Before(session.Start) && ev.EventTime.Before(session.End) {
+			sink.Emit(ctx, a.State, ev)
+		}
+	}
+	return nil
 }

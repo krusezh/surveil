@@ -68,6 +68,8 @@ func (n *Notifier) wait(ctx context.Context) error {
 func (n *Notifier) send(ctx context.Context, text string) error {
 	if !n.cfg.Notify.Telegram.Enabled {
 		slog.Info("alert", "text", text)
+		n.Sent.Add(1)
+		n.LastSent.Store(time.Now().UnixNano())
 		return nil
 	}
 	var last error
@@ -76,9 +78,10 @@ func (n *Notifier) send(ctx context.Context, text string) error {
 			return err
 		}
 		var result struct {
-			OK         bool `json:"ok"`
-			ErrorCode  int  `json:"error_code"`
-			Parameters struct {
+			OK          bool   `json:"ok"`
+			ErrorCode   int    `json:"error_code"`
+			Description string `json:"description"`
+			Parameters  struct {
 				RetryAfter int `json:"retry_after"`
 			} `json:"parameters"`
 		}
@@ -95,7 +98,14 @@ func (n *Notifier) send(ctx context.Context, text string) error {
 			n.LastSent.Store(time.Now().UnixNano())
 			return nil
 		}
-		last = fmt.Errorf("telegram request failed")
+		if err != nil {
+			last = fmt.Errorf("telegram request failed: %w", err)
+			if result.Description != "" {
+				last = adapter.Sanitize(fmt.Errorf("%w: %s", last, result.Description), n.URL)
+			}
+		} else {
+			last = adapter.Sanitize(fmt.Errorf("telegram API error %d: %s", result.ErrorCode, result.Description), n.URL)
+		}
 		var httpErr *adapter.HTTPError
 		code := result.ErrorCode
 		if errors.As(err, &httpErr) {
@@ -132,7 +142,7 @@ func (n *Notifier) Run(ctx context.Context, in <-chan model.Alert) {
 				return
 			}
 			batch := []model.Alert{alert}
-			if alert.System == "" && len(in) >= n.cfg.Notify.Telegram.StormThreshold {
+			if alert.System == "" && len(in)+1 >= n.cfg.Notify.Telegram.StormThreshold {
 				timer := time.NewTimer(n.cfg.Notify.Telegram.StormWindow)
 			collect:
 				for len(batch) < n.cfg.Pipeline.Alerts {
@@ -157,7 +167,7 @@ func (n *Notifier) Run(ctx context.Context, in <-chan model.Alert) {
 			}
 			for _, part := range split(text) {
 				if err := n.send(ctx, part); err != nil {
-					slog.Error("notification failed")
+					slog.Error("notification failed", "error", err)
 				}
 			}
 		}
@@ -251,8 +261,6 @@ func Format(a model.Alert) string {
 	switch ev.Market {
 	case model.USStock:
 		zone = "America/New_York"
-	case model.AShare:
-		zone = "Asia/Shanghai"
 	}
 	loc, err := time.LoadLocation(zone)
 	if err != nil {
@@ -268,11 +276,6 @@ func Format(a model.Alert) string {
 			if ev.SourceID == "binance_futures" {
 				symbol += ".P"
 			}
-		}
-		if ev.Market == model.AShare && strings.HasPrefix(symbol, "sh") {
-			symbol = "SSE:" + symbol[2:]
-		} else if ev.Market == model.AShare && strings.HasPrefix(symbol, "sz") {
-			symbol = "SZSE:" + symbol[2:]
 		}
 		fmt.Fprintf(&b, "https://www.tradingview.com/chart/?symbol=%s", url.QueryEscape(symbol))
 		if ev.SourceID == "binance_futures" {

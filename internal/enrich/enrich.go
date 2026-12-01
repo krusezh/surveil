@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
@@ -78,6 +79,7 @@ func (p *Pool) request(ctx context.Context, service string, interval time.Durati
 	err := adapter.JSON(reqCtx, client, method, endpoint, body, out)
 	if err != nil {
 		p.Failures.Add(1)
+		slog.Warn("enrichment request failed", "service", service, "error", err)
 		var httpErr *adapter.HTTPError
 		if errors.As(err, &httpErr) && (httpErr.Status == 429 || httpErr.Status == 418) {
 			p.mu.Lock()

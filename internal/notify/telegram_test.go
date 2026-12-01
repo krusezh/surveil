@@ -38,7 +38,7 @@ func TestStormCombinesPendingAlerts(t *testing.T) {
 	}))
 	defer server.Close()
 	c := config.Defaults()
-	c.Notify.Telegram.StormThreshold = 1
+	c.Notify.Telegram.StormThreshold = 3
 	c.Notify.Telegram.StormWindow = time.Millisecond
 	n, _ := New(c)
 	n.URL = server.URL
@@ -80,12 +80,27 @@ func TestTelegramRetries429AndStopsOnPermanentError(t *testing.T) {
 	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		w.WriteHeader(400)
-		fmt.Fprint(w, `{"ok":false,"error_code":400}`)
+		fmt.Fprint(w, `{"ok":false,"error_code":400,"description":"chat not found"}`)
 	}))
 	defer bad.Close()
 	n.URL = bad.URL
 	n.chat.tokens = 1
-	if err := n.send(ctx, "test"); err == nil || calls.Load() != 3 {
+	if err := n.send(ctx, "test"); err == nil || !strings.Contains(err.Error(), "chat not found") || calls.Load() != 3 {
 		t.Fatalf("permanent error: %v, calls=%d", err, calls.Load())
+	}
+}
+
+func TestLogOnlyDeliveryUpdatesHealthCounters(t *testing.T) {
+	c := config.Defaults()
+	c.Notify.Telegram.Enabled = false
+	n, err := New(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := n.send(context.Background(), "log-only"); err != nil {
+		t.Fatal(err)
+	}
+	if n.Sent.Load() != 1 || n.LastSent.Load() == 0 || n.Failed.Load() != 0 {
+		t.Fatal("log-only delivery is absent from health counters")
 	}
 }

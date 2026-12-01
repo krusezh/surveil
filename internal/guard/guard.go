@@ -26,6 +26,10 @@ func (c Cooldown) Clean(now time.Time) {
 	}
 }
 
+func Healthy(h adapter.Health, active bool, now time.Time) bool {
+	return !active || h.Connected && (h.Passive || now.Sub(h.LastTransportAt) <= 90*time.Second)
+}
+
 func Watch(ctx context.Context, sources []adapter.Adapter, resets map[string]chan struct{}, cal *calendar.Calendar, report func(string, string)) {
 	t := time.NewTicker(15 * time.Second)
 	defer t.Stop()
@@ -34,21 +38,22 @@ func Watch(ctx context.Context, sources []adapter.Adapter, resets map[string]cha
 		case <-ctx.Done():
 			return
 		case now := <-t.C:
-			for _, a := range sources {
-				if !cal.Active(a.Market(), now) {
-					continue
-				}
-				h := a.Health()
-				if !h.Connected || !h.Passive && now.Sub(h.LastTransportAt) > 90*time.Second {
-					if h.Connected {
-						select {
-						case resets[a.Name()] <- struct{}{}:
-						default:
-						}
-					}
-					report(a.Name(), "source disconnected or transport heartbeat stale")
+			check(now, sources, resets, cal, report)
+		}
+	}
+}
+
+func check(now time.Time, sources []adapter.Adapter, resets map[string]chan struct{}, cal *calendar.Calendar, report func(string, string)) {
+	for _, a := range sources {
+		h := a.Health()
+		if !Healthy(h, cal.Active(a.Market(), now), now) {
+			if h.Connected {
+				select {
+				case resets[a.Name()] <- struct{}{}:
+				default:
 				}
 			}
+			report(a.Name(), "source disconnected or transport heartbeat stale")
 		}
 	}
 }

@@ -24,16 +24,13 @@ type bucket struct {
 }
 
 type symbolState struct {
-	epoch      uint64
-	first      time.Time
-	last       model.MarketEvent
-	buckets    []bucket
-	rolling    float64
-	cumulative float64
-	cumDay     string
-	hasCum     bool
-	hasDelta   bool
-	wallets    map[string]time.Time
+	epoch    uint64
+	first    time.Time
+	last     model.MarketEvent
+	buckets  []bucket
+	rolling  float64
+	hasDelta bool
+	wallets  map[string]time.Time
 }
 
 type Engine struct {
@@ -104,10 +101,6 @@ func (e *Engine) Process(ev model.MarketEvent) []model.RawSignal {
 		}
 	case "finnhub", "alpaca":
 		if !slices.Contains(c.Markets.USStock.Symbols, ev.Symbol) {
-			return nil
-		}
-	case "tencent", "eastmoney":
-		if !slices.Contains(c.Markets.AShare.Symbols, ev.Symbol) {
 			return nil
 		}
 	}
@@ -238,18 +231,8 @@ func (e *Engine) Process(ev model.MarketEvent) []model.RawSignal {
 
 func (s *symbolState) add(ev model.MarketEvent) {
 	delta := 0.0
-	switch ev.VolumeKind {
-	case model.VolumeDeltaQuote:
+	if ev.VolumeKind == model.VolumeDeltaQuote {
 		delta = ev.QuoteVolume
-	case model.VolumeCumDayQuote:
-		day := ev.EventTime.In(time.FixedZone("CST", 8*3600)).Format(time.DateOnly)
-		if s.hasCum && day == s.cumDay && ev.QuoteVolume >= s.cumulative {
-			delta = ev.QuoteVolume - s.cumulative
-		} else {
-			clear(s.buckets)
-			s.first = ev.EventTime
-		}
-		s.hasCum, s.cumulative, s.cumDay = true, ev.QuoteVolume, day
 	}
 	n := ev.EventTime.UnixNano() / int64(bucketWidth)
 	b := &s.buckets[n%int64(bucketCount)]
@@ -266,9 +249,15 @@ func (s *symbolState) baseline(at time.Time) float64 {
 	var price float64
 	for i := range s.buckets {
 		b := &s.buckets[i]
+		if !b.first.After(at) && b.first.After(latest) {
+			latest, price = b.first, b.open
+		}
 		if !b.last.After(at) && b.last.After(latest) {
 			latest, price = b.last, b.close
 		}
+	}
+	if at.Sub(latest) > bucketWidth {
+		return 0
 	}
 	return price
 }

@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"surveil/internal/adapter"
-	"surveil/internal/adapter/ashare"
 	"surveil/internal/adapter/binance"
 	"surveil/internal/adapter/solana"
 	"surveil/internal/adapter/usstock"
@@ -38,6 +37,9 @@ func main() {
 	if err != nil {
 		slog.Error("configuration failed", "error", err)
 		os.Exit(1)
+	}
+	for _, warning := range c.Warnings() {
+		slog.Warn("configuration warning", "reason", warning)
 	}
 	if *check {
 		fmt.Println("configuration valid")
@@ -121,20 +123,15 @@ func newApplication(path string, c config.Config) (*application, error) {
 		}
 		a.add(source)
 	}
-	if c.Markets.AShare.Enabled {
-		source, err := ashare.New(a.store, cal)
-		if err != nil {
-			return nil, err
-		}
-		a.add(source)
-	}
 	if c.Markets.Solana.Enabled {
-		helius, err := solana.NewHelius(a.store)
-		if err != nil {
-			return nil, err
+		if len(c.Markets.Solana.Wallets) > 0 {
+			helius, err := solana.NewHelius(a.store)
+			if err != nil {
+				return nil, err
+			}
+			a.helius = helius
+			a.add(helius)
 		}
-		a.helius = helius
-		a.add(helius)
 		if c.Markets.Solana.PumpPortal {
 			pump, err := solana.NewPump(c)
 			if err != nil {
@@ -177,6 +174,9 @@ func (a *application) reload() {
 		return
 	}
 	next := a.store.Load()
+	for _, warning := range next.Config.Warnings() {
+		slog.Warn("configuration warning", "reason", warning)
+	}
 	for _, source := range a.sources {
 		if old.Config.SubscriptionKey(source.Name()) != next.Config.SubscriptionKey(source.Name()) {
 			select {
@@ -194,11 +194,16 @@ func (a *application) health(w http.ResponseWriter, _ *http.Request) {
 		Trading bool `json:"trading"`
 	}
 	sources := make(map[string]sourceHealth, len(a.sources))
+	now := time.Now()
+	ready := a.up.Load()
 	for _, source := range a.sources {
-		sources[source.Name()] = sourceHealth{source.Health(), a.cal.Active(source.Market(), time.Now())}
+		health := source.Health()
+		active := a.cal.Active(source.Market(), now)
+		sources[source.Name()] = sourceHealth{health, active}
+		ready = ready && guard.Healthy(health, active, now)
 	}
 	w.Header().Set("Content-Type", "application/json")
-	if !a.up.Load() {
+	if !ready {
 		w.WriteHeader(http.StatusServiceUnavailable)
 	}
 	_ = json.NewEncoder(w).Encode(struct {
@@ -218,7 +223,7 @@ func (a *application) health(w http.ResponseWriter, _ *http.Request) {
 		SendFailures    uint64                  `json:"send_failures"`
 		LastSent        int64                   `json:"last_sent_unix_nano"`
 	}{
-		a.up.Load(), a.store.Load().Revision, sources,
+		ready, a.store.Load().Revision, sources,
 		map[string]int{"quotes": len(a.quotes), "critical": len(a.critical), "signals": len(a.signals), "alerts": len(a.alerts)},
 		a.sink.DroppedQuotes.Load(), a.sink.DroppedCritical.Load(), a.engine.Dropped.Load(), a.systemLost.Load(),
 		a.engine.Active.Load(), a.engine.Cooled.Load(), a.pool.Failures.Load(), a.pool.Blocked.Load(),

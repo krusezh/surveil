@@ -3,6 +3,7 @@ package adapter
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math/rand/v2"
 	"net/http"
@@ -25,6 +26,7 @@ type Health struct {
 	DroppedParses   uint64    `json:"dropped_parses,omitempty"`
 	ParseFailures   uint64    `json:"parse_failures,omitempty"`
 	PausedUntil     int64     `json:"parser_paused_until,omitempty"`
+	BadFrames       uint64    `json:"bad_frames"`
 }
 
 type State struct {
@@ -35,6 +37,7 @@ type State struct {
 	DroppedParses atomic.Uint64
 	ParseFailures atomic.Uint64
 	PausedUntil   atomic.Int64
+	BadFrames     atomic.Uint64
 	connected     atomic.Bool
 	transport     atomic.Int64
 	event         atomic.Int64
@@ -45,7 +48,8 @@ func (s *State) Name() string         { return s.ID }
 func (s *State) Market() model.Market { return s.MarketKind }
 func (s *State) Health() Health {
 	h := Health{Connected: s.connected.Load(), ReconnectCount: s.reconnects.Load(), Epoch: s.Generation.Load(),
-		Passive: s.Passive, DroppedParses: s.DroppedParses.Load(), ParseFailures: s.ParseFailures.Load(), PausedUntil: s.PausedUntil.Load()}
+		Passive: s.Passive, DroppedParses: s.DroppedParses.Load(), ParseFailures: s.ParseFailures.Load(), PausedUntil: s.PausedUntil.Load(),
+		BadFrames: s.BadFrames.Load()}
 	if n := s.transport.Load(); n != 0 {
 		h.LastTransportAt = time.Unix(0, n)
 	}
@@ -147,16 +151,21 @@ func RunWS(ctx context.Context, state *State, reset <-chan struct{}, endpoint fu
 	delay := time.Second
 	for ctx.Err() == nil {
 		start := time.Now()
-		err := session(ctx, state, reset, endpoint(), client, subscribe, consume)
+		target := endpoint()
+		err := session(ctx, state, reset, target, client, subscribe, consume)
 		if ctx.Err() != nil {
 			return ctx.Err()
+		}
+		var rejected *SubscriptionError
+		if errors.As(err, &rejected) {
+			return Sanitize(err, target)
 		}
 		state.reconnects.Add(1)
 		if errors.Is(err, errRotate) {
 			delay = time.Second
 			continue
 		}
-		slog.Warn("source reconnecting", "source", state.ID)
+		slog.Warn("source reconnecting", "source", state.ID, "error", Sanitize(err, target))
 		if time.Since(start) > time.Minute {
 			delay = time.Second
 		}
@@ -170,6 +179,10 @@ func RunWS(ctx context.Context, state *State, reset <-chan struct{}, endpoint fu
 
 var errRotate = errors.New("planned connection rotation")
 
+type SubscriptionError struct{ Message string }
+
+func (e *SubscriptionError) Error() string { return e.Message }
+
 func session(ctx context.Context, state *State, reset <-chan struct{}, endpoint string, client *http.Client,
 	subscribe func(context.Context, *websocket.Conn) error, consume func(context.Context, []byte) error,
 ) error {
@@ -177,7 +190,7 @@ func session(ctx context.Context, state *State, reset <-chan struct{}, endpoint 
 	conn, _, err := websocket.Dial(dialCtx, endpoint, &websocket.DialOptions{HTTPClient: client})
 	cancel()
 	if err != nil {
-		return errors.New("websocket dial failed")
+		return fmt.Errorf("websocket dial: %w", err)
 	}
 	defer conn.CloseNow()
 	conn.SetReadLimit(4 << 20)
@@ -185,7 +198,7 @@ func session(ctx context.Context, state *State, reset <-chan struct{}, endpoint 
 	err = subscribe(subCtx, conn)
 	subCancel()
 	if err != nil {
-		return errors.New("websocket subscription failed")
+		return fmt.Errorf("websocket subscribe: %w", err)
 	}
 	state.Begin()
 	defer state.End()
@@ -198,7 +211,14 @@ func session(ctx context.Context, state *State, reset <-chan struct{}, endpoint 
 			}
 			state.Transport()
 			if err := consume(connCtx, data); err != nil {
-				return err
+				var rejected *SubscriptionError
+				if errors.As(err, &rejected) {
+					return err
+				}
+				count := state.BadFrames.Add(1)
+				if count == 1 || count%100 == 0 {
+					slog.Warn("frame skipped", "source", state.ID, "bad_frames", count, "error", Sanitize(err, endpoint))
+				}
 			}
 		}
 	})

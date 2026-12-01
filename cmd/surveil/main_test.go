@@ -23,6 +23,64 @@ type replaySource struct {
 	events []model.MarketEvent
 }
 
+type healthSource struct {
+	*adapter.State
+	snapshot adapter.Health
+}
+
+func (s *healthSource) Health() adapter.Health { return s.snapshot }
+func (s *healthSource) Run(ctx context.Context, _ *adapter.EventSink, _ <-chan struct{}) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestHealthRequiresActiveTransportsButNotWebhookTraffic(t *testing.T) {
+	c := config.Defaults()
+	c.Notify.Telegram.Enabled = false
+	a, err := newApplication("", c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.up.Store(true)
+	for _, tc := range []struct {
+		name   string
+		health adapter.Health
+		status int
+	}{
+		{"disconnected", adapter.Health{}, 503},
+		{"fresh", adapter.Health{Connected: true, LastTransportAt: time.Now()}, 200},
+		{"stale", adapter.Health{Connected: true, LastTransportAt: time.Now().Add(-91 * time.Second)}, 503},
+		{"passive", adapter.Health{Connected: true, Passive: true}, 200},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a.sources = []adapter.Adapter{&healthSource{State: &adapter.State{ID: "test", MarketKind: model.Solana}, snapshot: tc.health}}
+			w := httptest.NewRecorder()
+			a.health(w, httptest.NewRequest("GET", "/healthz", nil))
+			var body struct{ OK bool }
+			if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+			if w.Code != tc.status || body.OK != (tc.status == 200) {
+				t.Fatalf("status=%d body=%s", w.Code, w.Body)
+			}
+		})
+	}
+}
+
+func TestMigrationOnlyDoesNotStartAnIdleHeliusConnection(t *testing.T) {
+	c := config.Defaults()
+	c.Notify.Telegram.Enabled = false
+	c.Markets.Solana.Enabled = true
+	c.Markets.Solana.PumpPortal = true
+	a, err := newApplication("", c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.helius != nil || len(a.sources) != 1 || a.sources[0].Name() != "pumpportal" {
+		t.Fatal("migration-only mode started unused wallet ingestion")
+	}
+}
+
 func (r *replaySource) Run(ctx context.Context, sink *adapter.EventSink, _ <-chan struct{}) error {
 	r.Begin()
 	defer r.End()

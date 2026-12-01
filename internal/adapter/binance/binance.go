@@ -3,13 +3,15 @@ package binance
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
-	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
 	"surveil/internal/adapter"
 	"surveil/internal/config"
 	"surveil/internal/model"
@@ -32,11 +34,11 @@ func New(store *config.Store, futures bool) (*Adapter, error) {
 
 func (a *Adapter) Run(ctx context.Context, sink *adapter.EventSink, reset <-chan struct{}) error {
 	defer a.client.CloseIdleConnections()
-	host := "wss://stream.binance.com:9443/stream"
+	host := a.store.Load().Config.Markets.Crypto.SpotURL
 	if a.ID == "binance_futures" {
-		host = "wss://fstream.binance.com/market/stream"
+		host = a.store.Load().Config.Markets.Crypto.FuturesURL
 	}
-	endpoint := func() string {
+	subscribe := func(ctx context.Context, conn *websocket.Conn) error {
 		c := a.store.Load().Config.Markets.Crypto
 		streams := []string{}
 		if c.AllMarket {
@@ -48,17 +50,40 @@ func (a *Adapter) Run(ctx context.Context, sink *adapter.EventSink, reset <-chan
 				streams = append(streams, strings.ToLower(symbol)+"@miniTicker")
 			}
 		}
-		return host + "?streams=" + url.QueryEscape(strings.Join(streams, "/"))
+		id := 0
+		for batch := range slices.Chunk(streams, 200) {
+			if id > 0 {
+				if err := adapter.Wait(ctx, 250*time.Millisecond); err != nil {
+					return err
+				}
+			}
+			id++
+			if err := wsjson.Write(ctx, conn, struct {
+				Method string   `json:"method"`
+				Params []string `json:"params"`
+				ID     int      `json:"id"`
+			}{"SUBSCRIBE", batch, id}); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
-	return adapter.RunWS(ctx, a.State, reset, endpoint, a.client,
-		func(context.Context, *websocket.Conn) error { return nil },
+	return adapter.RunWS(ctx, a.State, reset, func() string { return host }, a.client, subscribe,
 		func(ctx context.Context, data []byte) error {
 			var frame struct {
 				Stream string          `json:"stream"`
 				Data   json.RawMessage `json:"data"`
+				Code   *int            `json:"code"`
+				Msg    string          `json:"msg"`
 			}
 			if err := json.Unmarshal(data, &frame); err != nil {
 				return err
+			}
+			if frame.Code != nil {
+				return &adapter.SubscriptionError{Message: fmt.Sprintf("Binance subscription error %d: %s", *frame.Code, frame.Msg)}
+			}
+			if len(frame.Data) == 0 {
+				return nil
 			}
 			events, err := decode(frame.Data)
 			if err != nil {

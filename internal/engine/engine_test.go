@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -64,29 +65,56 @@ func TestThresholdEpochAndCooldown(t *testing.T) {
 	}
 }
 
-func TestCumulativeDayResetAndRingExpiry(t *testing.T) {
+func TestRingExpiry(t *testing.T) {
 	e, _ := testEngine()
-	first := quote(0, 100, 1e6, model.VolumeCumDayQuote)
-	e.Process(first)
-	e.Process(quote(5*time.Second, 100, 1e6+25, model.VolumeCumDayQuote))
-	s := e.states["test\x00TEST"]
-	if got := s.volume(baseTime, baseTime.Add(10*time.Second)); got != 25 {
-		t.Fatalf("cumulative delta = %v", got)
-	}
-	nextDay := first
-	nextDay.EventTime, nextDay.RecvTime = first.EventTime.AddDate(0, 0, 1), first.RecvTime.AddDate(0, 0, 1)
-	nextDay.QuoteVolume = 5000
-	e.Process(nextDay)
-	if got := e.states["test\x00TEST"].volume(baseTime, nextDay.EventTime.Add(bucketWidth)); got != 0 {
-		t.Fatalf("cross-day volume = %v", got)
-	}
-	e, _ = testEngine()
 	for i := range bucketCount + 2 {
 		e.Process(quote(time.Duration(i)*bucketWidth, 100, 1, model.VolumeDeltaQuote))
 	}
-	s = e.states["test\x00TEST"]
+	s := e.states["test\x00TEST"]
 	if old, recent := s.volume(baseTime, baseTime.Add(bucketWidth)), s.volume(baseTime.Add(30*time.Minute), baseTime.Add(31*time.Minute)); old != 0 || recent == 0 {
 		t.Fatalf("ring retained old=%v recent=%v", old, recent)
+	}
+}
+
+func TestChangeRulesWarmUpAndUseBaselineBeforeCutoff(t *testing.T) {
+	for _, direction := range []struct {
+		rule          string
+		price, change float64
+	}{{"change_up", 110, 10}, {"change_down", 90, -10}} {
+		t.Run(direction.rule, func(t *testing.T) {
+			e, _ := testEngine(config.Rule{ID: "change", Market: model.Crypto, Type: direction.rule,
+				Window: time.Minute, Threshold: 5})
+			e.Process(quote(0, 100, 1, model.VolumeDeltaQuote))
+			e.Process(quote(4*time.Second, 200, 1, model.VolumeDeltaQuote))
+			if got := e.Process(quote(59*time.Second, direction.price, 1, model.VolumeDeltaQuote)); len(got) != 0 {
+				t.Fatal("change rule fired before warmup")
+			}
+			got := e.Process(quote(time.Minute, direction.price, 1, model.VolumeDeltaQuote))
+			if len(got) != 1 || math.Abs(got[0].ChangePercent-direction.change) > 1e-9 {
+				t.Fatalf("bucket close after cutoff replaced the valid open: %+v", got)
+			}
+		})
+	}
+}
+
+func TestChangeRulesRejectGapsAndRewarmAfterReconnect(t *testing.T) {
+	e, epoch := testEngine(config.Rule{ID: "change", Market: model.Crypto, Type: "change_up",
+		Window: time.Minute, Threshold: 5})
+	e.Process(quote(0, 100, 1, model.VolumeDeltaQuote))
+	if got := e.Process(quote(90*time.Second, 120, 1, model.VolumeDeltaQuote)); len(got) != 0 {
+		t.Fatal("old quote bridged an empty baseline window")
+	}
+	*epoch = 2
+	for _, at := range []time.Duration{91 * time.Second, 150 * time.Second, 151 * time.Second} {
+		ev := quote(at, 150, 1, model.VolumeDeltaQuote)
+		ev.Epoch = 2
+		if at == 91*time.Second {
+			ev.Price = 120
+		}
+		got := e.Process(ev)
+		if (len(got) == 1) != (at == 151*time.Second) {
+			t.Fatalf("reconnect warmup at %s: %+v", at, got)
+		}
 	}
 }
 

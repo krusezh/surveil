@@ -7,7 +7,6 @@ type Market string
 const (
 	Crypto  Market = "crypto"
 	USStock Market = "us_stock"
-	AShare  Market = "a_share"
 	Solana  Market = "solana"
 )
 
@@ -15,7 +14,6 @@ type VolumeKind uint8
 
 const (
 	VolumeDeltaQuote VolumeKind = iota
-	VolumeCumDayQuote
 	VolumeRolling24hQuote
 )
 

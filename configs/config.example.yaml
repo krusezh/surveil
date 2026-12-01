@@ -1,5 +1,5 @@
 server:
-  listen_addr: 127.0.0.1:8080
+  listen_addr: 0.0.0.0:8080
 
 pipeline:
   quotes: 4096
@@ -23,6 +23,8 @@ markets:
     futures: true
     all_market: true
     proxy_url: ""
+    spot_url: wss://stream.binance.com:9443/stream
+    futures_url: wss://fstream.binance.com/market/stream
     symbols: [BTCUSDT, ETHUSDT]
   us_stock:
     enabled: false
@@ -33,13 +35,6 @@ markets:
     # Maintain exchange calendars for every year of operation.
     holidays: []
     early_closes: {}
-  a_share:
-    enabled: false
-    provider: tencent
-    proxy_url: direct
-    interval: 3s
-    symbols: [sh600519, sz000001]
-    holidays: []
   solana:
     enabled: false
     mode: ws

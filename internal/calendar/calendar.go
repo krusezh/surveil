@@ -10,7 +10,6 @@ import (
 
 type Calendar struct {
 	us *time.Location
-	cn *time.Location
 	c  config.Config
 }
 
@@ -21,19 +20,13 @@ func New(c config.Config) (*Calendar, error) {
 	if err != nil {
 		return nil, err
 	}
-	cn, err := time.LoadLocation("Asia/Shanghai")
-	if err != nil {
-		return nil, err
-	}
-	return &Calendar{us: us, cn: cn, c: c}, nil
+	return &Calendar{us: us, c: c}, nil
 }
 
 func (c *Calendar) Location(m model.Market) *time.Location {
 	switch m {
 	case model.USStock:
 		return c.us
-	case model.AShare:
-		return c.cn
 	default:
 		return time.UTC
 	}
@@ -60,11 +53,6 @@ func (c *Calendar) sessions(m model.Market, at time.Time) []Session {
 			closeAt, _ := time.Parse("15:04", end)
 			times = [][2]string{{"04:00", closeAt.Add(4 * time.Hour).Format("15:04")}}
 		}
-	case model.AShare:
-		if slices.Contains(c.c.Markets.AShare.Holidays, day) {
-			return nil
-		}
-		times = [][2]string{{"09:15", "09:25"}, {"09:30", "11:30"}, {"13:00", "15:00"}}
 	}
 	out := make([]Session, 0, len(times))
 	for _, pair := range times {
@@ -90,17 +78,4 @@ func (c *Calendar) Current(m model.Market, at time.Time) (Session, bool) {
 		}
 	}
 	return Session{}, false
-}
-
-func (c *Calendar) NextOpen(m model.Market, at time.Time) time.Time {
-	if c.Active(m, at) {
-		return at
-	}
-	for day := at.In(c.Location(m)); ; day = day.AddDate(0, 0, 1) {
-		for _, s := range c.sessions(m, day) {
-			if s.Start.After(at) {
-				return s.Start
-			}
-		}
-	}
 }
