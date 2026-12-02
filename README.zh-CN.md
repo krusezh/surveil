@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-实时监控 Binance 现货/合约、美股和 Solana 活动。
+实时监控 Binance 现货/合约、美股、Solana 活动，以及 Robinhood Chain 池子价格。
 
 - 单个 Go 进程运行。
 - 行情采用推送，不定时轮询。
@@ -66,7 +66,7 @@ docker compose logs -f --tail=50 surveil
 | Solana | `markets.solana` | `HELIUS_API_KEY` |
 | Robinhood Chain | `markets.robinhood` | `ALCHEMY_API_KEY` |
 
-- 示例默认关闭美股和 Solana。
+- 示例默认关闭美股、Solana 和 Robinhood Chain。
 - Compose 可读取根目录 `.env`。
 - Go 程序本身只读取环境变量。
 
@@ -78,18 +78,21 @@ docker compose logs -f --tail=50 surveil
 
 ### 告警规则
 
-| 类型 | 触发条件 |
-| --- | --- |
-| `threshold_up` / `threshold_down` | 价格实际跨越 `threshold` |
-| `change_up` / `change_down` | `window` 内涨跌幅达到 `threshold`，单位为百分数 |
-| `volume` | 成交额达到 `min_volume` 和/或 `volume_ratio` |
-| `smart_money` | `window` 内至少 `min_wallets` 个独立钱包买入同一 Mint |
-| `migration` | PumpPortal 推送迁移事件 |
+| 类型 | 市场 | 触发条件 |
+| --- | --- | --- |
+| `threshold_up` / `threshold_down` | 加密货币、美股、Robinhood Chain | 价格实际跨越 `threshold` |
+| `change_up` / `change_down` | 加密货币、美股、Robinhood Chain | `window` 内涨跌幅达到 `threshold`，单位为百分数 |
+| `volume` | 加密货币、Finnhub、Robinhood Chain | 成交额达到 `min_volume` 和/或 `volume_ratio` |
+| `smart_money` | Solana | `window` 内至少 `min_wallets` 个独立钱包买入同一 Mint |
+| `migration` | Solana | PumpPortal 推送迁移事件 |
 
 示例告警：
 
 - **1 分钟上涨 3%**，按 24 小时成交额过滤。
 - **BTC/ETH 放量**。
+- **Robinhood Chain 池子 1 分钟上涨 3%**。
+
+Alpaca 上的 `volume` 会被拒绝，因为 IEX 不是全市场成交。`min_liquidity_24h` 用的是 Binance 的 24 小时成交额，Robinhood Chain 上会被拒绝。`symbols` 留空表示该市场的全部标的。
 
 规则行为：
 
@@ -157,13 +160,21 @@ docker compose logs -f --tail=50 surveil
 
 ### Robinhood Chain
 
-指定 Uniswap v4 池子的价格和成交额。沿用 `threshold_up`、`threshold_down`、`change_up`、`change_down` 和 `volume`。这条行情没有 24 小时成交额，所以 `min_liquidity_24h` 会被拒绝。
+指定 Uniswap v4 池子的价格和成交额。告警用的是池子成交价，单位是 USDG。流动性薄时会偏离正股参考价。
+
+| 配置项 | 默认值 |
+| --- | --- |
+| `markets.robinhood.ws_url` | `wss://robinhood-mainnet.g.alchemy.com/v2` |
+| `markets.robinhood.manager` | `0x8366a39cc670b4001a1121b8f6a443a643e40951` |
+| `markets.robinhood.quote` | `0x5fc5360d0400a0fd4f2af552add042d716f1d168`（USDG） |
 
 - 需要 `ALCHEMY_API_KEY`。钥匙拼在 `ws_url` 后面，不要写进配置文件。
-- 每个池子要填 `symbol`、`pool_id`，以及池子币种顺序下的 `token0` / `token1`。其中一边必须是配置的 `quote`，默认是 USDG。
-- 价格是这笔交换之后的池子价格，单位是 USDG。成交额是这笔交换的 USDG 数量。
-- 这是池子成交价。流动性薄时会偏离正股参考价。
+- 每个池子要填 `symbol`、`pool_id`，以及池子币种顺序下的 `token0` / `token1`。其中一边必须是 `quote`。
+- `token0` 和 `token1` 写反会把价格倒过来。启动时会读取两边的 `decimals()`，读不到就退出。
+- 价格是这笔交换之后的池子价格。成交额是这笔交换的 USDG 数量。
+- 市场开启时，池子清单不能为空。
 - 改池子清单可以重载。改 `manager`、`quote` 或 `ws_url` 需要重启。
+- 注册步骤见[注册教程](docs/signup.zh-CN.md)。
 
 ## 日常操作
 

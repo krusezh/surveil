@@ -81,3 +81,9 @@ rules:
     market: solana
     type: migration
     cooldown: 10m
+  - id: robinhood-price-surge
+    market: robinhood
+    type: change_up
+    window: 1m
+    threshold: 3
+    cooldown: 10m

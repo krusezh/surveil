@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-Real-time alerts for Binance Spot/Futures, US stocks, and Solana activity.
+Real-time alerts for Binance Spot/Futures, US stocks, Solana activity, and Robinhood Chain pool prices.
 
 - One Go process.
 - Push-based market data.
@@ -66,7 +66,7 @@ docker compose logs -f --tail=50 surveil
 | Solana | `markets.solana` | `HELIUS_API_KEY` |
 | Robinhood Chain | `markets.robinhood` | `ALCHEMY_API_KEY` |
 
-- US stocks and Solana are disabled in the example.
+- US stocks, Solana, and Robinhood Chain are disabled in the example.
 - Compose can read a root `.env` file.
 - The Go binary reads environment variables only.
 
@@ -78,18 +78,21 @@ Proxy settings:
 
 ### Alert rules
 
-| Type | Trigger |
-| --- | --- |
-| `threshold_up` / `threshold_down` | Price crosses `threshold` |
-| `change_up` / `change_down` | Price changes by `threshold` percent over `window` |
-| `volume` | Turnover meets `min_volume` and/or `volume_ratio` |
-| `smart_money` | At least `min_wallets` distinct wallets buy the same mint within `window` |
-| `migration` | PumpPortal reports a migration |
+| Type | Markets | Trigger |
+| --- | --- | --- |
+| `threshold_up` / `threshold_down` | Crypto, US stocks, Robinhood Chain | Price crosses `threshold` |
+| `change_up` / `change_down` | Crypto, US stocks, Robinhood Chain | Price changes by `threshold` percent over `window` |
+| `volume` | Crypto, Finnhub, Robinhood Chain | Turnover meets `min_volume` and/or `volume_ratio` |
+| `smart_money` | Solana | At least `min_wallets` distinct wallets buy the same mint within `window` |
+| `migration` | Solana | PumpPortal reports a migration |
 
 Example alerts:
 
 - **3% rise in one minute**, filtered by 24-hour turnover.
 - **BTC/ETH volume spikes**.
+- **Robinhood Chain pool up 3% in one minute**.
+
+`volume` is rejected for Alpaca because IEX is not the consolidated tape. `min_liquidity_24h` applies to Binance's 24-hour turnover and is rejected on Robinhood Chain. An empty `symbols` list means every symbol in that market.
 
 Rule behavior:
 
@@ -157,13 +160,21 @@ Enrichment:
 
 ### Robinhood Chain
 
-Price and volume for specific Uniswap v4 pools. The same `threshold_up`, `threshold_down`, `change_up`, `change_down`, and `volume` rules apply. `min_liquidity_24h` is rejected because this feed has no 24-hour turnover.
+Price and volume for specific Uniswap v4 pools. Alerts use the pool's execution price in USDG. A thin pool can move away from the stock's reference price.
+
+| Setting | Default |
+| --- | --- |
+| `markets.robinhood.ws_url` | `wss://robinhood-mainnet.g.alchemy.com/v2` |
+| `markets.robinhood.manager` | `0x8366a39cc670b4001a1121b8f6a443a643e40951` |
+| `markets.robinhood.quote` | `0x5fc5360d0400a0fd4f2af552add042d716f1d168` (USDG) |
 
 - Requires `ALCHEMY_API_KEY`. The key is appended to `ws_url` and is not written in the configuration file.
-- Each pool needs `symbol`, `pool_id`, and `token0` / `token1` in the pool's currency order. Exactly one side must be the configured `quote` token, USDG by default.
-- Price is the post-swap pool price in USDG. Volume is that swap's USDG notional.
-- This is the pool's execution price. A thin pool can move away from the stock's reference price.
+- Each pool needs `symbol`, `pool_id`, and `token0` / `token1` in the pool's currency order. Exactly one side must be `quote`.
+- Swapping `token0` and `token1` inverts the price. Startup reads `decimals()` for both tokens and stops if that call fails.
+- Price is the post-swap pool price. Volume is that swap's USDG notional.
+- The watchlist cannot be empty while the market is enabled.
 - Changing the pool list reloads. Changing `manager`, `quote`, or `ws_url` requires a restart.
+- Account setup is in [Account setup](docs/signup.md).
 
 ## Operations
 
